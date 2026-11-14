@@ -1,5 +1,10 @@
 {
   "cleanUrls": true,
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://daksham-portal.onrender.com/api/:path*" },
+    { "source": "/rest/:path*", "destination": "https://daksham-portal.onrender.com/rest/:path*" },
+    { "source": "/uploads/:path*", "destination": "https://daksham-portal.onrender.com/uploads/:path*" }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",
