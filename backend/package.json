@@ -1,0 +1,12 @@
+{
+  "name": "fest-backend",
+  "version": "1.0.0",
+  "description": "Full-fledged dynamic backend for college fest portal with Admin Panel & Excel Export",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": ["fest", "portal", "backend", "express", "sqlite"],
+  "author": "Antigravity",
+  "license": "ISC"
+}

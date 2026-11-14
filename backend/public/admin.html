@@ -1,0 +1,1670 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Daksham · Control Room</title>
+<style>
+:root{
+  --bg:#F2E6D4; --card:#FBF5EA; --card2:#F6EBD8; --text:#3A1E1D; --soft:#6F5148;
+  --accent:#7A3328; --accent-d:#5C2B2D; --ink:#2E1A1E; --cream:#F4E8D6;
+  --line:rgba(58,30,29,.16); --line-s:rgba(58,30,29,.09);
+  --ok:#55704A; --ok-bg:#E4EBDD; --warn:#8C6428; --warn-bg:#F3E6C8;
+  --danger:#A23B2E; --danger-bg:#F4DED8; --info:#4A5D70; --info-bg:#DFE7EC;
+  --r:5px; --shadow:0 20px 60px -30px rgba(46,26,30,.55); --shadow-s:0 8px 24px -18px rgba(46,26,30,.5);
+  --sans:"Jost","Segoe UI",system-ui,-apple-system,sans-serif;
+  --disp:"Syncopate","Arial Black",var(--sans);
+  --mono:"Jost",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.55}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.42;
+  background:
+    radial-gradient(circle at 92% 4%,rgba(215,164,102,.22),transparent 36%),
+    radial-gradient(circle at 0% 100%,rgba(122,51,40,.10),transparent 42%),
+    var(--bg)}
+h1,h2,h3,h4{margin:0;font-weight:500;text-wrap:balance}
+p{margin:0}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+img{max-width:100%;display:block}
+::selection{background:var(--accent);color:var(--cream)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.mono{font-family:var(--mono);font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;font-weight:600}
+.soft{color:var(--soft)}
+.tiny{font-size:12px;color:var(--soft)}
+.sr{position:absolute;width:1px;height:1px;clip:rect(0 0 0 0);overflow:hidden;white-space:nowrap}
+
+/* ---------- login ---------- */
+.login{min-height:100vh;display:grid;grid-template-columns:1.1fr .9fr}
+.login-art{position:relative;overflow:hidden;background:
+  radial-gradient(circle at 30% 30%,#9A5236 0%,#7A3A2E 34%,#5C2B2D 68%,#3E2029 100%);color:var(--cream);
+  padding:clamp(28px,5vw,72px);display:flex;flex-direction:column;justify-content:space-between}
+.login-art::before{content:"";position:absolute;right:-22%;bottom:-26%;width:min(560px,70vw);aspect-ratio:1;border-radius:50%;border:1px solid rgba(244,232,214,.28);box-shadow:0 0 0 70px rgba(244,232,214,.05),0 0 0 140px rgba(244,232,214,.035)}
+.login-art::after{content:"";position:absolute;inset:0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.18'/%3E%3C/svg%3E");mix-blend-mode:multiply;pointer-events:none}
+.login-brand{position:relative;z-index:1;display:flex;align-items:center;gap:14px}
+.login-mark{width:46px;height:46px;border-radius:50%;background:var(--cream);color:var(--accent-d);display:grid;place-items:center;font-family:var(--disp);font-size:13px;font-weight:700;box-shadow:0 0 0 1px rgba(244,232,214,.4)}
+.login-brand b{font-family:var(--disp);font-size:14px;letter-spacing:.12em;text-transform:uppercase;display:block}
+.login-brand span{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:rgba(244,232,214,.65)}
+.login-copy{position:relative;z-index:1;max-width:520px}
+.login-copy .mono{color:var(--glow,#D7A466);display:block;margin-bottom:18px}
+.login-copy h1{font-family:var(--disp);font-size:clamp(38px,6vw,76px);line-height:.98;letter-spacing:.005em;text-transform:uppercase;color:var(--cream)}
+.login-copy h1 span{display:block;font-weight:400;color:#E7BC86}
+.login-copy p{margin-top:22px;color:rgba(244,232,214,.78);max-width:44ch;font-size:16px;font-weight:300}
+.login-foot{position:relative;z-index:1;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:rgba(244,232,214,.5)}
+.login-panel{display:grid;place-items:center;padding:32px;background:var(--bg)}
+.login-card{width:min(420px,100%);background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:clamp(26px,4vw,42px);box-shadow:var(--shadow)}
+.login-card h2{font-family:var(--disp);font-size:22px;letter-spacing:.04em;text-transform:uppercase}
+.login-card .sub{color:var(--soft);margin:8px 0 28px}
+.login-hint{background:var(--card2);border:1px dashed var(--line);border-radius:var(--r);padding:12px 14px;margin-top:22px;font-size:12.5px;color:var(--soft)}
+.login-hint b{color:var(--text);font-weight:600}
+
+/* ---------- shell ---------- */
+.app{display:grid;grid-template-columns:252px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:20px;padding:22px 16px;background:
+  radial-gradient(circle at 18% 12%,rgba(154,82,54,.45),transparent 36%),
+  linear-gradient(165deg,#3A1E1D,#2E1A1E 62%,#26161B);color:var(--cream);z-index:40}
+.side-brand{display:flex;align-items:center;gap:12px;padding:4px 8px 18px;border-bottom:1px solid rgba(244,232,214,.14)}
+.side-brand .mark{flex:none;width:38px;height:38px;border-radius:50%;background:var(--cream);color:var(--accent-d);display:grid;place-items:center;font:700 10px var(--disp)}
+.side-brand b{display:block;font:700 11.5px var(--disp);letter-spacing:.14em;text-transform:uppercase}
+.side-brand span{display:block;font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:rgba(244,232,214,.55);margin-top:3px}
+.side-nav{display:flex;flex-direction:column;gap:2px;overflow-y:auto}
+.nav-label{font-size:9px;letter-spacing:.26em;text-transform:uppercase;color:rgba(244,232,214,.38);padding:14px 10px 7px}
+.nav-btn{display:flex;align-items:center;gap:11px;width:100%;padding:10px 11px;background:none;border:0;border-radius:var(--r);color:rgba(244,232,214,.72);text-align:left;font-size:13.5px;letter-spacing:.02em;transition:background .18s,color .18s}
+.nav-btn svg{width:17px;height:17px;flex:none;opacity:.85}
+.nav-btn:hover{background:rgba(244,232,214,.08);color:var(--cream)}
+.nav-btn.on{background:var(--cream);color:var(--ink)}
+.nav-btn.on svg{opacity:1}
+.nav-btn .count{margin-left:auto;font-size:10px;background:rgba(244,232,214,.14);border-radius:99px;padding:1px 7px}
+.nav-btn.on .count{background:rgba(58,30,29,.12)}
+.side-foot{margin-top:auto;padding:14px 8px 0;border-top:1px solid rgba(244,232,214,.14);display:grid;gap:8px}
+.side-foot .who{font-size:11px;color:rgba(244,232,214,.5);letter-spacing:.14em;text-transform:uppercase}
+.side-foot a{font-size:12px;color:rgba(244,232,214,.78);text-decoration:none;display:inline-flex;gap:7px;align-items:center}
+.side-foot a:hover{color:var(--cream)}
+.main{min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:16px;padding:16px clamp(18px,3vw,38px);background:rgba(242,230,212,.9);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.topbar .menu{display:none;width:40px;height:40px;border:1px solid var(--line);background:var(--card);border-radius:var(--r);font-size:18px}
+.page-id{min-width:0}
+.page-id h1{font-family:var(--disp);font-size:clamp(18px,2.2vw,25px);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.page-id p{font-size:12px;color:var(--soft);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+.view{padding:clamp(18px,3vw,34px) clamp(18px,3vw,38px) 64px;max-width:1500px;width:100%;margin:0 auto}
+
+/* ---------- buttons ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border:1px solid var(--accent);background:var(--accent);color:var(--cream);border-radius:var(--r);font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;text-decoration:none;transition:background .18s,border-color .18s,color .18s;white-space:nowrap}
+.btn:hover{background:var(--ink);border-color:var(--ink)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.ghost{background:transparent;border-color:var(--line);color:var(--text)}
+.btn.ghost:hover{border-color:var(--text);background:var(--card2)}
+.btn.soft{background:var(--card2);border-color:var(--line);color:var(--text)}
+.btn.soft:hover{background:var(--cream);border-color:var(--text)}
+.btn.danger{background:transparent;border-color:rgba(162,59,46,.45);color:var(--danger)}
+.btn.danger:hover{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.sm{padding:7px 11px;font-size:9.5px;letter-spacing:.13em}
+.btn.xs{padding:4px 8px;font-size:9px;letter-spacing:.1em}
+.btn.block{width:100%}
+.icon-btn{width:31px;height:31px;display:inline-grid;place-items:center;border:1px solid var(--line);background:var(--card);border-radius:var(--r);color:var(--soft);font-size:13px;line-height:1;transition:background .16s,color .16s,border-color .16s}
+.icon-btn:hover{background:var(--cream);color:var(--text);border-color:var(--text)}
+.icon-btn.danger:hover{background:var(--danger);border-color:var(--danger);color:#fff}
+.linkbtn{background:none;border:0;padding:0;color:var(--accent);font-size:11px;letter-spacing:.1em;text-transform:uppercase;text-decoration:underline;text-decoration-color:rgba(122,51,40,.35);text-underline-offset:3px}
+.linkbtn:hover{text-decoration-color:var(--accent)}
+
+/* ---------- cards / layout ---------- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow-s)}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.card-h h2{font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
+.card-h p{font-size:12px;color:var(--soft);margin-top:3px}
+.card-b{padding:20px}
+.grid{display:grid;gap:16px}
+.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.grid.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.stack{display:grid;gap:18px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.spread{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.section-gap{height:22px}
+
+/* ---------- dashboard ---------- */
+.hero-admin{position:relative;overflow:hidden;background:
+  radial-gradient(circle at 82% 20%,rgba(154,82,54,.5),transparent 34%),
+  linear-gradient(135deg,#5C2B2D,#3A1E1D 60%,#2E1A1E);color:var(--cream);border-radius:var(--r);padding:clamp(22px,3.4vw,38px);box-shadow:var(--shadow)}
+.hero-admin::after{content:"";position:absolute;right:-80px;top:-110px;width:330px;height:330px;border-radius:50%;border:1px solid rgba(244,232,214,.22);box-shadow:0 0 0 55px rgba(244,232,214,.045),0 0 0 110px rgba(244,232,214,.028)}
+.hero-admin .mono{color:#E7BC86}
+.hero-admin h2{font-family:var(--disp);font-size:clamp(24px,3.4vw,40px);line-height:1.04;text-transform:uppercase;margin:12px 0 10px}
+.hero-admin p{color:rgba(244,232,214,.76);max-width:58ch}
+.hero-admin .row{margin-top:20px;position:relative;z-index:1}
+.hero-admin .btn{background:var(--cream);border-color:var(--cream);color:var(--ink)}
+.hero-admin .btn:hover{background:transparent;color:var(--cream)}
+.hero-admin .btn.ghost{background:transparent;border-color:rgba(244,232,214,.45);color:var(--cream)}
+.hero-admin .btn.ghost:hover{background:var(--cream);color:var(--ink)}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:17px 18px;position:relative;overflow:hidden}
+.stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.55}
+.stat.tone-warn::before{background:var(--warn)}
+.stat.tone-ok::before{background:var(--ok)}
+.stat.tone-info::before{background:var(--info)}
+.stat b{display:block;font-family:var(--disp);font-size:clamp(24px,2.8vw,33px);line-height:1;font-weight:700}
+.stat span{display:block;margin-top:8px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--soft)}
+.stat small{display:block;margin-top:5px;font-size:11.5px;color:var(--soft)}
+.checklist{display:grid;gap:0}
+.check{display:flex;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line-s);text-decoration:none;color:inherit}
+.check:last-child{border-bottom:0}
+.check .dot{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;border:1px solid var(--line);color:var(--soft)}
+.check.done .dot{background:var(--ok-bg);border-color:rgba(85,112,74,.4);color:var(--ok)}
+.check b{font-weight:500;font-size:13.5px;display:block}
+.check span{font-size:11.5px;color:var(--soft)}
+.check .go{margin-left:auto;color:var(--soft);font-size:16px}
+.quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.quick a,.quick button{display:flex;gap:11px;align-items:center;padding:14px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);text-decoration:none;text-align:left;transition:border-color .18s,background .18s}
+.quick a:hover,.quick button:hover{border-color:var(--text);background:var(--cream)}
+.quick .qmark{flex:none;width:32px;height:32px;border-radius:var(--r);display:grid;place-items:center;background:var(--card2);color:var(--accent);font-family:var(--disp);font-size:11px}
+.quick b{display:block;font-size:12.5px;font-weight:600}
+.quick span{display:block;font-size:11px;color:var(--soft)}
+.export-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.export{display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px solid var(--line);background:var(--card);border-radius:var(--r);text-align:left}
+.export:hover{border-color:var(--text);background:var(--cream)}
+.export .ext{flex:none;font:700 9px var(--mono);letter-spacing:.06em;background:var(--ok-bg);color:var(--ok);padding:5px 6px;border-radius:3px}
+.export b{display:block;font-size:12px;font-weight:500}
+.export span{display:block;font-size:10.5px;color:var(--soft)}
+
+/* ---------- page head ---------- */
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.page-head h2{font-family:var(--disp);font-size:18px;letter-spacing:.04em;text-transform:uppercase}
+.page-head p{font-size:12px;color:var(--soft);margin-top:4px}
+.page-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* ---------- toolbar / tables ---------- */
+.toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:13px}
+.toolbar input[type=search],.toolbar input[type=text],.toolbar select{height:37px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:0 11px;font-size:12.5px;min-width:0}
+.toolbar input[type=search]{flex:1;min-width:170px}
+.toolbar select{cursor:pointer}
+.toolbar .spacer{flex:1}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
+table{width:100%;border-collapse:collapse;min-width:760px}
+th{text-align:left;font-size:9.5px;letter-spacing:.19em;text-transform:uppercase;color:var(--soft);font-weight:600;padding:11px 13px;border-bottom:1px solid var(--line);background:rgba(58,30,29,.035);white-space:nowrap}
+td{padding:12px 13px;border-bottom:1px solid var(--line-s);vertical-align:middle;font-size:13px}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:rgba(255,255,255,.3)}
+.row-title{font-weight:600;line-height:1.25}
+.row-sub{font-size:11.5px;color:var(--soft);margin-top:2px}
+.cell-actions{display:flex;gap:5px;justify-content:flex-end}
+.cell-actions .btn{padding:5px 8px;font-size:8.5px;letter-spacing:.08em}
+th.r,td.r{text-align:right}
+.empty{padding:40px 20px;text-align:center;color:var(--soft)}
+.empty b{display:block;color:var(--text);font-size:15px;margin-bottom:6px}
+.empty .btn{margin-top:14px}
+
+/* ---------- badges / chips ---------- */
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:99px;font-size:9px;font-weight:600;letter-spacing:.11em;text-transform:uppercase;white-space:nowrap;border:1px solid transparent}
+.badge.ok{background:var(--ok-bg);color:var(--ok);border-color:rgba(85,112,74,.22)}
+.badge.warn{background:var(--warn-bg);color:var(--warn);border-color:rgba(140,100,40,.22)}
+.badge.danger{background:var(--danger-bg);color:var(--danger);border-color:rgba(162,59,46,.22)}
+.badge.info{background:var(--info-bg);color:var(--info);border-color:rgba(74,93,112,.22)}
+.badge.muted{background:rgba(58,30,29,.06);color:var(--soft);border-color:var(--line-s)}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chip{display:inline-block;padding:2px 7px;border:1px solid var(--line);border-radius:3px;background:var(--card2);font-size:10.5px;color:var(--soft);white-space:nowrap}
+.dot-live{width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block}
+
+/* ---------- forms ---------- */
+form{accent-color:var(--accent)}
+.field{display:grid;gap:5px;min-width:0}
+.field>label,.field-label{font-size:10px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;color:var(--soft);display:flex;justify-content:space-between;gap:8px}
+.field>label small{font-size:9.5px;letter-spacing:.04em;text-transform:none;font-weight:400;color:var(--soft)}
+.input,select.input,textarea.input{width:100%;background:#FFFBF3;border:1px solid var(--line);border-radius:var(--r);padding:9px 11px;font-size:13.5px;line-height:1.45;transition:border-color .16s,box-shadow .16s}
+.input:focus,select.input:focus,textarea.input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px rgba(122,51,40,.09)}
+textarea.input{resize:vertical;min-height:82px}
+select.input{cursor:pointer}
+.input::placeholder{color:rgba(111,81,72,.55)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.span2{grid-column:span 2}
+.span3{grid-column:span 3}
+.hint{font-size:11px;color:var(--soft);line-height:1.4}
+.form-section{border:0;border-top:1px solid var(--line);margin:6px 0 0;padding:16px 0 0}
+.form-section:first-of-type{border-top:0;padding-top:0}
+.form-section h3{font-size:10.5px;letter-spacing:.19em;text-transform:uppercase;color:var(--accent);font-weight:600;margin-bottom:12px}
+.form-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.checkline{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);font-size:12.5px;cursor:pointer}
+.checkline input{margin:2px 0 0;accent-color:var(--accent);flex:none}
+.checkline b{font-weight:500;display:block}
+.checkline small{display:block;color:var(--soft);font-size:11px;margin-top:1px}
+.check-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.media-field{display:flex;gap:7px}
+.media-field .input{flex:1;min-width:0}
+.media-field .btn{flex:none}
+.media-preview{margin-top:7px;width:100%;max-width:190px;aspect-ratio:4/3;object-fit:cover;border:1px solid var(--line);border-radius:var(--r);background:var(--card2)}
+.form-note{background:var(--info-bg);border-left:3px solid var(--info);padding:11px 13px;border-radius:0 var(--r) var(--r) 0;font-size:12px;color:var(--info);line-height:1.5}
+
+/* ---------- modals ---------- */
+.overlay,.picker-overlay{position:fixed;inset:0;z-index:100;background:rgba(46,26,30,.58);backdrop-filter:blur(3px);display:flex;align-items:flex-start;justify-content:center;padding:clamp(10px,3vw,44px);overflow-y:auto}
+.picker-overlay{z-index:120;background:rgba(46,26,30,.7)}
+.modal{width:min(780px,100%);background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 40px 100px -30px rgba(0,0,0,.55);margin:auto 0;animation:pop .16s ease-out}
+.modal.wide{width:min(1040px,100%)}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:19px 22px 15px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:2;border-radius:var(--r) var(--r) 0 0}
+.modal-head h2{font-family:var(--disp);font-size:15px;letter-spacing:.05em;text-transform:uppercase}
+.modal-head p{font-size:11.5px;color:var(--soft);margin-top:4px}
+.modal-head .x{flex:none;width:32px;height:32px;border:1px solid var(--line);background:var(--card2);border-radius:50%;font-size:19px;line-height:1;color:var(--soft)}
+.modal-head .x:hover{background:var(--accent);border-color:var(--accent);color:var(--cream)}
+.modal-body{padding:20px 22px 24px}
+.picker{width:min(820px,100%)}
+.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:10px;max-height:52vh;overflow:auto;padding:2px}
+.picker-item{border:1px solid var(--line);border-radius:var(--r);background:var(--card2);padding:0;overflow:hidden;text-align:left;transition:border-color .16s,transform .16s}
+.picker-item:hover{border-color:var(--accent);transform:translateY(-1px)}
+.picker-item img{width:100%;aspect-ratio:4/3;object-fit:cover}
+.picker-item span{display:block;padding:6px 7px;font-size:10px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.picker-empty{grid-column:1/-1;padding:30px;text-align:center;color:var(--soft)}
+
+/* ---------- toast ---------- */
+.toasts{position:fixed;right:18px;bottom:18px;z-index:300;display:grid;gap:8px;max-width:min(380px,calc(100vw - 36px))}
+.toast{background:var(--ink);color:var(--cream);padding:11px 15px;border-radius:var(--r);font-size:12.5px;box-shadow:0 18px 40px -18px rgba(0,0,0,.6);border-left:3px solid var(--ok);animation:pop .16s ease-out;line-height:1.45}
+.toast.error{border-left-color:#D9776A}
+.toast.info{border-left-color:#8FB3C9}
+
+/* ---------- timeline ---------- */
+.timeline{display:grid;gap:0}
+.tl-day{margin-bottom:24px}
+.tl-day h3{font-family:var(--disp);font-size:12px;letter-spacing:.1em;text-transform:uppercase;padding-bottom:9px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.tl-item{display:grid;grid-template-columns:118px 1fr auto;gap:14px;align-items:start;padding:13px 4px;border-bottom:1px solid var(--line-s)}
+.tl-item:last-child{border-bottom:0}
+.tl-time{font-size:11px;color:var(--soft);line-height:1.4;padding-top:2px}
+.tl-time b{display:block;font-size:12.5px;color:var(--text);font-weight:600}
+.tl-body b{display:block;font-size:13.5px;font-weight:600}
+.tl-body p{font-size:11.5px;color:var(--soft);margin-top:2px}
+.tl-body .chips{margin-top:5px}
+.tl-actions{display:flex;gap:4px}
+
+/* ---------- announcements ---------- */
+.ann-list{display:grid;gap:10px}
+.ann{border:1px solid var(--line);border-radius:var(--r);background:var(--card);padding:15px 17px;display:grid;grid-template-columns:1fr auto;gap:14px;align-items:start}
+.ann h3{font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ann p{font-size:12.5px;color:var(--soft);margin-top:5px;line-height:1.5}
+.ann .meta{display:flex;gap:9px;flex-wrap:wrap;margin-top:8px;font-size:10px;color:var(--soft);letter-spacing:.05em}
+.ann-actions{display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+
+/* ---------- media ---------- */
+.drop{border:1.5px dashed var(--line);border-radius:var(--r);background:var(--card);padding:28px;text-align:center;transition:border-color .16s,background .16s;cursor:pointer}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--card2)}
+.drop b{display:block;font-size:14px;margin-bottom:4px}
+.drop span{font-size:12px;color:var(--soft)}
+.media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.media-card{border:1px solid var(--line);border-radius:var(--r);background:var(--card);overflow:hidden}
+.media-card img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--card2)}
+.media-card .mb{padding:9px 10px}
+.media-card .mb b{display:block;font-size:10.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.media-card .mb span{display:block;font-size:9.5px;color:var(--soft);margin-top:2px}
+.media-card .ma{display:flex;gap:4px;padding:0 9px 9px}
+.media-card .ma .icon-btn{width:28px;height:28px;font-size:11px}
+
+/* ---------- settings ---------- */
+.settings-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.75fr);gap:18px;align-items:start}
+.settings-side{display:grid;gap:16px;position:sticky;top:86px}
+.token-box{display:flex;gap:7px;align-items:center}
+.token-box code{flex:1;min-width:0;background:var(--ink);color:var(--cream);padding:9px 11px;border-radius:var(--r);font-size:10.5px;word-break:break-all;line-height:1.45}
+.help{font-size:12px;color:var(--soft);line-height:1.5}
+.help ol,.help ul{margin:7px 0 0;padding-left:18px}
+.help li{margin:3px 0}
+.kbd{font:600 10px var(--mono);background:var(--card2);border:1px solid var(--line);padding:1px 5px;border-radius:3px}
+
+/* ---------- responsive ---------- */
+@media (max-width:1100px){
+  .grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .settings-grid{grid-template-columns:1fr}
+  .settings-side{position:static}
+}
+@media (max-width:860px){
+  .login{grid-template-columns:1fr}
+  .login-art{display:none}
+  .app{grid-template-columns:1fr}
+  .side{position:fixed;left:0;top:0;bottom:0;width:262px;transform:translateX(-102%);transition:transform .22s ease;box-shadow:20px 0 50px -30px #000}
+  .side.open{transform:none}
+  .topbar .menu{display:block}
+  .view{padding-top:18px}
+  .grid.two{grid-template-columns:1fr}
+  .grid3{grid-template-columns:1fr 1fr}
+  .quick{grid-template-columns:1fr}
+  .page-id p{display:none}
+}
+@media (max-width:640px){
+  body{font-size:14px}
+  .grid.four,.grid.three{grid-template-columns:1fr 1fr}
+  .grid2,.grid3,.check-grid{grid-template-columns:1fr}
+  .span2,.span3{grid-column:auto}
+  .top-actions .label{display:none}
+  .top-actions .btn{padding:9px 11px}
+  .tl-item{grid-template-columns:1fr;gap:7px}
+  .tl-actions{justify-content:flex-start}
+  .export-grid{grid-template-columns:1fr}
+  .modal-body{padding:16px}
+  .modal-head{padding:15px 16px 12px}
+  .ann{grid-template-columns:1fr}
+  .ann-actions{justify-content:flex-start}
+  .grid.four{grid-template-columns:1fr 1fr}
+  .stat b{font-size:26px}
+  .login-panel{padding:20px;align-items:center}
+}
+@media (max-width:420px){
+  .grid.four{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<!-- login -->
+<section id="login" class="login" hidden>
+  <div class="login-art">
+    <div class="login-brand">
+      <span class="login-mark">D3</span>
+      <div><b>Daksham 3.AI</b><span>Control Room</span></div>
+    </div>
+    <div class="login-copy">
+      <span class="mono">Fest operations · private access</span>
+      <h1>Run the <span>whole fest</span> from one room.</h1>
+      <p>Publish events, stalls, announcements and the schedule. Import Google Form registrations and export every roster as an Excel workbook.</p>
+    </div>
+    <div class="login-foot">Daksham Organising Committee</div>
+  </div>
+  <div class="login-panel">
+    <div class="login-card">
+      <p class="mono" style="color:var(--accent)">Admin sign in</p>
+      <h2>Control Room</h2>
+      <p class="sub">Use the admin credentials created with this project.</p>
+      <form id="loginForm" autocomplete="on">
+        <div class="stack" style="gap:13px">
+          <div class="field"><label for="loginUser">Username</label><input class="input" id="loginUser" name="username" autocomplete="username" required value="admin"></div>
+          <div class="field"><label for="loginPass">Password</label><input class="input" id="loginPass" name="password" type="password" autocomplete="current-password" required></div>
+          <button class="btn block" type="submit" id="loginBtn">Sign in</button>
+        </div>
+      </form>
+      <div class="login-hint">First run? The default login is <b>admin</b> / <b>admin123</b>. Change it after signing in, in Fest Settings.</div>
+    </div>
+  </div>
+</section>
+
+<!-- app -->
+<div id="app" class="app" hidden>
+  <aside class="side" id="side">
+    <div class="side-brand">
+      <span class="mark">D3</span>
+      <div><b>Daksham 3.AI</b><span>Control Room</span></div>
+    </div>
+    <nav class="side-nav" aria-label="Admin sections">
+      <div class="nav-label">Overview</div>
+      <button class="nav-btn" data-tab="dashboard"></button>
+      <div class="nav-label">Content</div>
+      <button class="nav-btn" data-tab="events"></button>
+      <button class="nav-btn" data-tab="stalls"></button>
+      <button class="nav-btn" data-tab="announcements"></button>
+      <button class="nav-btn" data-tab="schedule"></button>
+      <button class="nav-btn" data-tab="partners"></button>
+      <div class="nav-label">Operations</div>
+      <button class="nav-btn" data-tab="registrations"></button>
+      <button class="nav-btn" data-tab="media"></button>
+      <button class="nav-btn" data-tab="settings"></button>
+    </nav>
+    <div class="side-foot">
+      <span class="who">Signed in as admin</span>
+      <a id="sideSite" href="#" target="_blank" rel="noopener noreferrer">Open public website <span aria-hidden="true">↗</span></a>
+      <button class="linkbtn" type="button" data-action="logout" style="color:rgba(244,232,214,.7);text-align:left">Sign out</button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="menu" type="button" id="menuBtn" aria-label="Open menu">☰</button>
+      <div class="page-id"><h1 id="pageTitle">Dashboard</h1><p id="pageSub">Fest overview</p></div>
+      <div class="top-actions">
+        <a class="btn ghost" id="topSite" href="#" target="_blank" rel="noopener noreferrer"><span class="label">View site</span> <span aria-hidden="true">↗</span></a>
+        <button class="btn ghost" type="button" data-action="refresh" title="Refresh data">Refresh</button>
+        <button class="btn soft" type="button" data-action="logout" aria-label="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" style="width:14px;height:14px"><path d="M10 3H5v18h5M14 8l4 4-4 4M18 12H9"/></svg><span class="label">Sign out</span></button>
+      </div>
+    </header>
+    <main class="view" id="view"></main>
+  </div>
+</div>
+
+<div id="modalRoot"></div>
+<div id="pickerRoot"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============================== basics ============================== */
+  const TOKEN_KEY = 'daksham_admin_token';
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const esc = v => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const attr = esc;
+  const TZ = 'Asia/Kolkata';
+  const token = () => localStorage.getItem(TOKEN_KEY) || '';
+  const state = { tab: 'dashboard', renderSeq: 0, settings: null, events: [], registrations: [], mediaTarget: null };
+  const view = $('#view');
+
+  const ICONS = {
+    dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
+    events: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="16" rx="1.5"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7.5 14h3M7.5 17h6"/></svg>',
+    stalls: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 9h16l-1.2-4.5H5.2L4 9Z"/><path d="M5 9v11h14V9"/><path d="M9.5 20v-6h5v6M4 9c0 1.1.9 2 2 2s2-.9 2-2c0 1.1.9 2 2 2s2-.9 2-2c0 1.1.9 2 2 2s2-.9 2-2c0 1.1.9 2 2 2s2-.9 2-2"/></svg>',
+    announcements: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1Z"/><path d="M15 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/></svg>',
+    schedule: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>',
+    registrations: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4V8Z"/><path d="M13 6v12" stroke-dasharray="2 2"/></svg>',
+    media: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="9" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>',
+    partners: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17.5" cy="9" r="2.4"/><path d="M16 14.8c2.8.1 5 2.1 5 5.2"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/></svg>'
+  };
+  const TITLES = {
+    dashboard: ['Dashboard', 'Everything happening across the fest'],
+    events: ['Event management', 'Create, publish and schedule the five challenges'],
+    stalls: ['Stall management', 'The stall directory and stall applications'],
+    announcements: ['Announcements', 'Banner updates and popup notices'],
+    schedule: ['Fest schedule', 'Day-wise running order and venues'],
+    registrations: ['Registrations', 'Google Form imports, passes and Excel exports'],
+    media: ['Media library', 'Upload the images used across the public site'],
+    partners: ['Sponsors & team', 'The people and partners shown on the site'],
+    settings: ['Fest settings', 'Identity, dates, registration rules and admin access']
+  };
+  const TABS = ['dashboard', 'events', 'stalls', 'announcements', 'schedule', 'registrations', 'media', 'partners', 'settings'];
+
+  function publicBase() {
+    const host = location.hostname || 'localhost';
+    const proto = location.protocol === 'https:' ? 'https:' : 'http:';
+    return proto + '//' + host + ':8000';
+  }
+  function eventUrl(slug) { return publicBase() + '/event.html?e=' + encodeURIComponent(slug || ''); }
+
+  function toast(message, type) {
+    const el = document.createElement('div');
+    el.className = 'toast' + (type === 'error' ? ' error' : type === 'info' ? ' info' : '');
+    el.textContent = message;
+    $('#toasts').appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 4200);
+  }
+
+  function loading(label) {
+    return '<div class="card"><div class="card-b" style="display:flex;align-items:center;gap:12px;color:var(--soft)"><span class="lantern" style="width:14px;height:14px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 5px rgba(122,51,40,.12)"></span>' + esc(label || 'Loading…') + '</div></div>';
+  }
+
+  async function api(path, opts) {
+    const options = opts || {};
+    const headers = {};
+    if (token()) headers.Authorization = 'Bearer ' + token();
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    let res;
+    try {
+      res = await fetch(path, { method: options.method || 'GET', headers, body: options.body === undefined ? undefined : JSON.stringify(options.body) });
+    } catch (err) {
+      throw new Error('Could not reach the backend. Is the server running on port 5000?');
+    }
+    if (res.status === 401 || res.status === 403) {
+      if (!path.includes('/login')) {
+        signOut(true);
+        throw new Error('Session expired. Please sign in again.');
+      }
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || data.message || ('Request failed (HTTP ' + res.status + ')'));
+    return data;
+  }
+
+  async function downloadFile(path, fallbackName) {
+    const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token() } });
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) { signOut(true); throw new Error('Session expired. Sign in again.'); }
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Download failed.');
+    }
+    const blob = await res.blob();
+    let name = fallbackName || 'download';
+    const dispo = res.headers.get('Content-Disposition') || '';
+    const m = dispo.match(/filename="?([^";]+)"?/i);
+    if (m) name = m[1];
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  /* ============================== date helpers ============================== */
+  const partsFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  function istParts(iso) {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (isNaN(d)) return null;
+    const out = {};
+    partsFmt.formatToParts(d).forEach(p => { if (p.type !== 'literal') out[p.type] = p.value; });
+    return out;
+  }
+  function toLocalInput(iso) {
+    if (!iso) return '';
+    const p = istParts(iso);
+    if (!p) return String(iso).slice(0, 16);
+    return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
+  }
+  function dateInput(iso) { const p = istParts(iso); return p ? p.year + '-' + p.month + '-' + p.day : ''; }
+  function timeInput(iso) { const p = istParts(iso); return p ? p.hour + ':' + p.minute : ''; }
+  function fmtDate(iso) {
+    if (!iso) return '—';
+    let d = new Date(iso);
+    if (isNaN(d) && /^\d{4}-\d{2}-\d{2} \d/.test(String(iso))) d = new Date(String(iso).replace(' ', 'T') + 'Z');
+    if (isNaN(d)) return String(iso);
+    return new Intl.DateTimeFormat('en-IN', { timeZone: TZ, day: '2-digit', month: 'short', year: 'numeric' }).format(d);
+  }
+  function fmtDateTime(iso) {
+    if (!iso) return '—';
+    let d = new Date(iso);
+    if (isNaN(d) && /^\d{4}-\d{2}-\d{2} \d/.test(String(iso))) d = new Date(String(iso).replace(' ', 'T') + 'Z');
+    if (isNaN(d)) return String(iso);
+    return new Intl.DateTimeFormat('en-IN', { timeZone: TZ, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+  }
+  function fmtTime(iso) {
+    const p = istParts(iso);
+    return p ? p.hour + ':' + p.minute : (iso || '');
+  }
+  function dayForDate(date) {
+    const start = state.settings && state.settings.start_date ? String(state.settings.start_date).slice(0, 10) : '';
+    if (!start || !date) return '';
+    const a = Date.parse(date + 'T00:00:00Z');
+    const b = Date.parse(start + 'T00:00:00Z');
+    if (isNaN(a) || isNaN(b)) return '';
+    const diff = Math.round((a - b) / 864e5);
+    return diff >= 0 ? 'Day ' + (diff + 1) : '';
+  }
+
+  /* ============================== form helpers ============================== */
+  function fe(form, name) { return form.elements.namedItem(name); }
+  function fv(form, name) { const el = fe(form, name); return el ? String(el.value || '').trim() : ''; }
+  function fc(form, name) { const el = fe(form, name); return !!(el && el.checked); }
+  function lines(text) { return String(text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean); }
+  function parseJson(text, label) {
+    const raw = String(text || '').trim();
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error('not an array');
+      return parsed;
+    } catch (e) {
+      throw new Error(label + ' must be a JSON array. Check the example format.');
+    }
+  }
+  function field(label, name, value, opts) {
+    const o = opts || {};
+    const hint = o.hint ? '<small>' + esc(o.hint) + '</small>' : '';
+    return '<div class="field' + (o.span ? ' ' + o.span : '') + '"><label for="f-' + attr(name) + '">' + esc(label) + hint + '</label>' +
+      '<input class="input" id="f-' + attr(name) + '" name="' + attr(name) + '" type="' + attr(o.type || 'text') + '" value="' + attr(value == null ? '' : value) + '"' +
+      (o.placeholder ? ' placeholder="' + attr(o.placeholder) + '"' : '') + (o.required ? ' required' : '') + (o.min !== undefined ? ' min="' + attr(o.min) + '"' : '') + (o.step ? ' step="' + attr(o.step) + '"' : '') + '></div>';
+  }
+  function textarea(label, name, value, opts) {
+    const o = opts || {};
+    return '<div class="field' + (o.span ? ' ' + o.span : '') + '"><label for="f-' + attr(name) + '">' + esc(label) + (o.hint ? '<small>' + esc(o.hint) + '</small>' : '') + '</label>' +
+      '<textarea class="input" id="f-' + attr(name) + '" name="' + attr(name) + '" rows="' + (o.rows || 4) + '"' + (o.placeholder ? ' placeholder="' + attr(o.placeholder) + '"' : '') + '>' + esc(value == null ? '' : value) + '</textarea></div>';
+  }
+  function selectField(label, name, options, value, opts) {
+    const o = opts || {};
+    return '<div class="field' + (o.span ? ' ' + o.span : '') + '"><label for="f-' + attr(name) + '">' + esc(label) + (o.hint ? '<small>' + esc(o.hint) + '</small>' : '') + '</label><select class="input" id="f-' + attr(name) + '" name="' + attr(name) + '">' +
+      options.map(op => '<option value="' + attr(op.value) + '"' + (String(op.value) === String(value == null ? '' : value) ? ' selected' : '') + '>' + esc(op.label) + '</option>').join('') +
+      '</select></div>';
+  }
+  function checkField(label, name, checked, help) {
+    return '<label class="checkline"><input type="checkbox" name="' + attr(name) + '"' + (checked ? ' checked' : '') + '><span><b>' + esc(label) + '</b>' + (help ? '<small>' + esc(help) + '</small>' : '') + '</span></label>';
+  }
+  function mediaField(label, name, value, formId) {
+    return '<div class="field span2"><label for="f-' + attr(name) + '">' + esc(label) + '<small>Paste a URL or pick from the media library</small></label><div class="media-field">' +
+      '<input class="input" id="f-' + attr(name) + '" name="' + attr(name) + '" value="' + attr(value == null ? '' : value) + '" placeholder="/uploads/photo.jpg or https://…" data-media-input="' + attr(name) + '">' +
+      '<button class="btn ghost sm" type="button" data-action="pick-media" data-form="' + attr(formId) + '" data-name="' + attr(name) + '">Library</button></div>' +
+      '<img class="media-preview" alt="" data-preview-for="' + attr(name) + '"' + (value ? ' src="' + attr(value) + '"' : ' hidden') + '></div>';
+  }
+  function formActions(label) {
+    return '<div class="form-actions"><button class="btn ghost" type="button" data-action="close-modal">Cancel</button><button class="btn" type="submit">' + esc(label || 'Save') + '</button></div>';
+  }
+  function badge(text, tone) { return '<span class="badge ' + (tone || 'muted') + '">' + esc(text) + '</span>'; }
+
+  /* ============================== modal / picker ============================== */
+  function openModal(title, subtitle, body, wide) {
+    $('#modalRoot').innerHTML = '<div class="overlay"><div class="modal' + (wide ? ' wide' : '') + '" role="dialog" aria-modal="true"><div class="modal-head"><div><h2>' + esc(title) + '</h2>' + (subtitle ? '<p>' + esc(subtitle) + '</p>' : '') + '</div><button class="x" type="button" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body">' + body + '</div></div></div>';
+    document.body.style.overflow = 'hidden';
+    const overlay = $('#modalRoot .overlay');
+    overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
+  }
+  function closeModal() {
+    $('#modalRoot').innerHTML = '';
+    document.body.style.overflow = '';
+  }
+  function closePicker() { $('#pickerRoot').innerHTML = ''; }
+  async function openPicker(formId, name) {
+    let media = [];
+    try { media = await api('/api/admin/media'); } catch (err) { toast(err.message, 'error'); return; }
+    state.mediaTarget = { formId, name };
+    $('#pickerRoot').innerHTML = '<div class="picker-overlay"><div class="modal picker" role="dialog" aria-modal="true"><div class="modal-head"><div><h2>Media library</h2><p>Pick an image for this field.</p></div><button class="x" type="button" data-action="close-picker" aria-label="Close">×</button></div><div class="modal-body">' +
+      '<div class="row" style="margin-bottom:14px"><label class="btn soft sm" style="margin:0">Upload image<input id="pickerFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label><span class="tiny">PNG, JPEG, WebP or GIF · up to 5 MB</span></div>' +
+      (media.length ? '<div class="picker-grid">' + media.map(m => '<button class="picker-item" type="button" data-action="pick-media-item" data-url="' + attr(m.url) + '"><img src="' + attr(m.url) + '" alt="' + attr(m.alt || '') + '" loading="lazy"><span>' + esc(m.filename) + '</span></button>').join('') + '</div>' : '<div class="picker-empty">No images yet. Upload one above.</div>') +
+      '</div></div></div>';
+    const overlay = $('#pickerRoot .picker-overlay');
+    overlay.addEventListener('click', e => { if (e.target === overlay) closePicker(); });
+    const file = $('#pickerFile');
+    file.addEventListener('change', async () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      try { await uploadImage(f, ''); toast('Image uploaded.'); openPicker(formId, name); } catch (err) { toast(err.message, 'error'); }
+    });
+  }
+  function applyPickedMedia(url) {
+    const target = state.mediaTarget;
+    if (!target) return;
+    const form = document.getElementById(target.formId);
+    if (form) {
+      const input = fe(form, target.name);
+      if (input) {
+        input.value = url;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+    closePicker();
+  }
+
+  /* ============================== auth ============================== */
+  function showLogin() {
+    $('#app').hidden = true;
+    $('#login').hidden = false;
+    setTimeout(() => { const u = $('#loginUser'); if (u) u.focus(); }, 30);
+  }
+  function showApp() {
+    $('#login').hidden = true;
+    $('#app').hidden = false;
+    $$('.nav-btn').forEach(btn => { btn.innerHTML = ICONS[btn.dataset.tab] + '<span>' + esc(TITLES[btn.dataset.tab][0]) + '</span>'; });
+    const site = publicBase();
+    $('#sideSite').href = site;
+    $('#topSite').href = site;
+    navigate(location.hash.replace('#', '') || 'dashboard');
+  }
+  function signOut(expired) {
+    localStorage.removeItem(TOKEN_KEY);
+    closeModal(); closePicker();
+    showLogin();
+    if (expired) toast('Your session ended. Sign in again.', 'info');
+  }
+  async function boot() {
+    if (!token()) { showLogin(); return; }
+    try {
+      await api('/api/admin/me');
+      showApp();
+    } catch (err) {
+      showLogin();
+    }
+  }
+
+  /* ============================== navigation ============================== */
+  function navigate(tab) {
+    if (!TABS.includes(tab)) tab = 'dashboard';
+    if (location.hash !== '#' + tab) { location.hash = tab; return; }
+    showTab(tab);
+  }
+  function showTab(tab) {
+    state.tab = tab;
+    $$('.nav-btn').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    const meta = TITLES[tab];
+    $('#pageTitle').textContent = meta[0];
+    $('#pageSub').textContent = meta[1];
+    $('#side').classList.remove('open');
+    const seq = ++state.renderSeq;
+    window.scrollTo(0, 0);
+    view.innerHTML = loading('Loading ' + meta[0].toLowerCase() + '…');
+    const fn = RENDER[tab];
+    if (!fn) { view.innerHTML = '<div class="card"><div class="card-b">Unknown section.</div></div>'; return; }
+    fn().then(() => { if (seq !== state.renderSeq) return; }).catch(err => {
+      if (seq !== state.renderSeq) return;
+      view.innerHTML = '<div class="card"><div class="card-b"><h2 style="font-family:var(--disp);font-size:16px;margin-bottom:8px">Could not load this section</h2><p class="soft">' + esc(err.message) + '</p><button class="btn" type="button" data-action="refresh" style="margin-top:16px">Try again</button></div></div>';
+    });
+  }
+
+  /* ============================== dashboard ============================== */
+  async function renderDashboard() {
+    const results = await Promise.all([api('/api/admin/stats'), api('/api/admin/registrations'), api('/api/admin/schedule'), api('/api/admin/settings')]);
+    const [stats, regs, slots, settings] = results;
+    state.settings = settings;
+    const recent = regs.slice(0, 6);
+    const upcoming = slots.filter(s => s.starts_at && Date.parse(s.starts_at) >= Date.now()).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)).slice(0, 5);
+    const checks = [
+      { ok: !!settings.google_form_url, title: 'Google Form connected', note: settings.google_form_url ? 'The public Register button opens the form.' : 'Add the official form URL in Fest Settings.', tab: 'settings' },
+      { ok: stats.published_events >= 3, title: 'Events published', note: stats.published_events + ' of ' + stats.total_events + ' events are live on the site.', tab: 'events' },
+      { ok: !!settings.start_date && !!settings.end_date, title: 'Fest dates set', note: settings.start_date ? 'The countdown and day tabs are driven by these dates.' : 'Set the start and end date in Fest Settings.', tab: 'settings' },
+      { ok: stats.schedule_slots > 0, title: 'Schedule built', note: stats.schedule_slots ? stats.schedule_slots + ' activities on the running order.' : 'Add day-wise activities so the schedule appears.', tab: 'schedule' },
+      { ok: stats.published_stalls > 0, title: 'Stalls listed', note: stats.published_stalls ? stats.published_stalls + ' stalls in the directory.' : 'Publish stalls to show the stall preview.', tab: 'stalls' },
+      { ok: stats.active_announcements > 0, title: 'Announcement live', note: stats.active_announcements ? stats.active_announcements + ' active notice(s).' : 'Post a banner update for visitors.', tab: 'announcements' }
+    ];
+    const done = checks.filter(c => c.ok).length;
+
+    view.innerHTML =
+      '<div class="hero-admin"><p class="mono">Control room · ' + esc(fmtDate(new Date().toISOString())) + '</p><h2>' + esc([settings.short_name || 'Daksham', settings.edition || ''].filter(Boolean).join(' ')) + '</h2>' +
+      '<p>' + esc(settings.tagline || 'Run every part of the fest from here. Changes publish to the public site immediately.') + '</p>' +
+      '<div class="row"><button class="btn" type="button" data-tab="events">Manage events</button><button class="btn ghost" type="button" data-tab="registrations">Registrations &amp; Excel</button><a class="btn ghost" href="' + attr(publicBase()) + '/register.html" target="_blank" rel="noopener noreferrer">Registration page ↗</a></div></div>' +
+      '<div class="section-gap"></div>' +
+      '<div class="grid four">' +
+        statCard('Students registered', stats.total_registrations, stats.pending_registrations + ' awaiting payment check', 'tone-ok') +
+        statCard('Verified passes', stats.verified_registrations, stats.internal_students + ' internal · ' + stats.external_students + ' external', 'tone-info') +
+        statCard('Published events', stats.published_events, stats.featured_events + ' featured', '') +
+        statCard('Stall applications', stats.stall_registrations, stats.published_stalls + ' stalls published', 'tone-warn') +
+      '</div>' +
+      '<div class="section-gap"></div>' +
+      '<div class="grid two">' +
+        '<section class="card"><div class="card-h"><div><h2>Launch checklist</h2><p>' + done + ' of ' + checks.length + ' ready</p></div><span class="badge ' + (done === checks.length ? 'ok' : 'warn') + '">' + (done === checks.length ? 'Ready' : 'In progress') + '</span></div><div class="card-b"><div class="checklist">' +
+          checks.map(c => '<button class="check' + (c.ok ? ' done' : '') + '" type="button" data-tab="' + attr(c.tab) + '"><span class="dot">' + (c.ok ? '✓' : '·') + '</span><span><b>' + esc(c.title) + '</b><span>' + esc(c.note) + '</span></span><span class="go">→</span></button>').join('') +
+        '</div></div></section>' +
+        '<section class="card"><div class="card-h"><div><h2>Quick actions</h2><p>Common jobs, one click away</p></div></div><div class="card-b"><div class="quick">' +
+          '<button type="button" data-action="event-new"><span class="qmark">01</span><span><b>Add an event</b><span>Title, rules, timings, venue</span></span></button>' +
+          '<button type="button" data-tab="registrations"><span class="qmark">02</span><span><b>Import Google Form</b><span>CSV to passes in seconds</span></span></button>' +
+          '<button type="button" data-action="ann-new"><span class="qmark">03</span><span><b>Post an announcement</b><span>Banner or popup notice</span></span></button>' +
+          '<button type="button" data-action="slot-new"><span class="qmark">04</span><span><b>Add to schedule</b><span>Day, time and venue</span></span></button>' +
+          '<button type="button" data-action="reg-new"><span class="qmark">05</span><span><b>Add a walk-in</b><span>Manual registration entry</span></span></button>' +
+          '<button type="button" data-tab="media"><span class="qmark">06</span><span><b>Upload images</b><span>Posters and stall photos</span></span></button>' +
+        '</div></div></section>' +
+      '</div>' +
+      '<div class="section-gap"></div>' +
+      '<section class="card"><div class="card-h"><div><h2>Latest registrations</h2><p>Newest students in the pool</p></div><button class="btn ghost sm" type="button" data-tab="registrations">View all</button></div>' +
+        (recent.length ? '<div class="table-wrap" style="border:0"><table style="min-width:680px"><thead><tr><th>Pass</th><th>Student</th><th>University</th><th>Events</th><th>Payment</th><th>Registered</th></tr></thead><tbody>' +
+          recent.map(r => '<tr><td class="mono">' + esc(r.student_id) + '</td><td><div class="row-title">' + esc(r.full_name) + '</div><div class="row-sub">' + esc(r.email) + '</div></td><td>' + esc(r.university_name || '—') + '<div class="row-sub">' + esc(r.university_type) + '</div></td><td><span class="chip">' + r.selected_events.length + ' selected</span></td><td>' + paymentBadge(r.payment_status) + '</td><td class="tiny">' + esc(fmtDate(r.created_at)) + '</td></tr>').join('') +
+        '</tbody></table></div>' : '<div class="empty"><b>No registrations yet</b>Import the Google Form CSV or add a walk-in to create the first pass.<button class="btn" type="button" data-tab="registrations">Open registrations</button></div>') +
+      '</section>' +
+      '<div class="section-gap"></div>' +
+      '<div class="grid two">' +
+        '<section class="card"><div class="card-h"><div><h2>Next on the running order</h2><p>Upcoming activities</p></div><button class="btn ghost sm" type="button" data-tab="schedule">Manage</button></div><div class="card-b">' +
+          (upcoming.length ? '<div class="timeline">' + upcoming.map(s => '<div class="tl-item" style="grid-template-columns:92px 1fr"><div class="tl-time"><b>' + esc(fmtDate(s.starts_at)) + '</b>' + esc(fmtTime(s.starts_at)) + ' – ' + esc(s.end_time || fmtTime(s.ends_at)) + '</div><div class="tl-body"><b>' + esc(s.title) + '</b><p>' + esc([s.event_title, s.venue].filter(Boolean).join(' · ') || 'Venue to be announced') + '</p></div></div>').join('') + '</div>' : '<div class="empty" style="padding:24px"><b>No upcoming activities</b>Add the first slot to the running order.</div>') +
+        '</div></section>' +
+        '<section class="card"><div class="card-h"><div><h2>Excel reports</h2><p>Everything the office needs</p></div></div><div class="card-b"><div class="export-grid">' +
+          exportButton('Master report', 'Every sheet, one workbook', '/api/admin/export/all.xlsx', 'XLS', 'Master.xlsx') +
+          exportButton('Students', 'Registrations + events', '/api/admin/export/registrations.xlsx', 'XLS', 'Registrations.xlsx') +
+          exportButton('Event rosters', 'One sheet per event', '/api/admin/export/events-participation.xlsx', 'XLS', 'Event-Participation.xlsx') +
+          exportButton('Stalls', 'Directory and applications', '/api/admin/export/stalls.xlsx', 'XLS', 'Stalls.xlsx') +
+        '</div></div></section>' +
+      '</div>';
+  }
+  function statCard(label, value, sub, tone) {
+    return '<div class="stat ' + (tone || '') + '"><b>' + esc(value == null ? 0 : value) + '</b><span>' + esc(label) + '</span><small>' + esc(sub || '') + '</small></div>';
+  }
+  function exportButton(title, sub, path, ext, name) {
+    return '<button class="export" type="button" data-action="download" data-path="' + attr(path) + '" data-name="' + attr(name) + '"><span class="ext">' + esc(ext) + '</span><span><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></span></button>';
+  }
+  function paymentBadge(status) {
+    const s = String(status || 'pending').toLowerCase();
+    if (s === 'verified' || s === 'paid') return badge('Verified', 'ok');
+    if (s === 'rejected') return badge('Rejected', 'danger');
+    return badge('Pending', 'warn');
+  }
+
+  /* ============================== events ============================== */
+  async function renderEvents() {
+    const [events, cats] = await Promise.all([api('/api/admin/events'), api('/api/admin/categories')]);
+    state.events = events;
+    const catName = slug => (cats.find(c => c.slug === slug) || {}).name || slug;
+    view.innerHTML =
+      '<div class="page-head"><div><h2>All events</h2><p>' + events.length + ' event(s) · ' + events.filter(e => e.is_published).length + ' published · ' + events.filter(e => e.is_featured).length + ' featured</p></div><div class="page-actions"><button class="btn ghost" type="button" data-action="open-categories">Categories</button><button class="btn" type="button" data-action="event-new">+ New event</button></div></div>' +
+      '<div class="toolbar"><input type="search" id="evSearch" placeholder="Search events, venues…"><select id="evCat"><option value="">All categories</option>' + cats.map(c => '<option value="' + attr(c.slug) + '">' + esc(c.name) + '</option>').join('') + '</select><select id="evStatus"><option value="">All statuses</option><option value="live">Published</option><option value="draft">Hidden</option></select><span class="spacer"></span><span class="tiny" id="evCount"></span></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>Event</th><th>Category</th><th>When</th><th>Venue</th><th>Entry</th><th>Status</th><th class="r">Actions</th></tr></thead><tbody id="evBody"></tbody></table></div>';
+    const body = $('#evBody');
+    const apply = () => {
+      const q = $('#evSearch').value.trim().toLowerCase();
+      const cat = $('#evCat').value;
+      const st = $('#evStatus').value;
+      let shown = 0;
+      Array.from(body.querySelectorAll('tr')).forEach(tr => {
+        const text = tr.dataset.search;
+        const ok = (!q || text.includes(q)) && (!cat || tr.dataset.cat === cat) && (!st || tr.dataset.status === st);
+        tr.hidden = !ok;
+        if (ok) shown++;
+      });
+      $('#evCount').textContent = shown + ' shown';
+    };
+    if (!events.length) {
+      body.innerHTML = '<tr><td colspan="7"><div class="empty"><b>No events yet</b>Create the first challenge and publish it to the site.<button class="btn" type="button" data-action="event-new">Add an event</button></div></td></tr>';
+    } else {
+      body.innerHTML = events.map(e => {
+        const when = e.starts_at ? fmtDateTime(e.starts_at) : (e.when_note || 'To be announced');
+        return '<tr data-search="' + attr([e.title, e.tagline, e.venue, catName(e.category), e.when_note, e.slug].join(' ').toLowerCase()) + '" data-cat="' + attr(e.category) + '" data-status="' + (e.is_published ? 'live' : 'draft') + '">' +
+          '<td><div class="row-title">' + esc(e.glyph ? e.glyph + ' · ' : '') + esc(e.title) + '</div><div class="row-sub">' + esc(e.tagline || e.slug) + '</div></td>' +
+          '<td><span class="chip">' + esc(catName(e.category)) + '</span></td>' +
+          '<td>' + esc(when) + '</td><td>' + esc(e.venue || '—') + '</td><td>' + esc(e.entry_fee || 'Included') + '</td>' +
+          '<td><div class="chips">' + (e.is_published ? badge('Live', 'ok') : badge('Hidden', 'muted')) + (e.is_featured ? badge('Featured', 'info') : '') + '</div></td>' +
+          '<td class="r"><div class="cell-actions">' +
+            '<a class="btn ghost" href="' + attr(eventUrl(e.slug)) + '" target="_blank" rel="noopener noreferrer" title="Open event page">View</a>' +
+            '<button class="btn ghost" type="button" data-action="event-edit" data-id="' + e.id + '">Edit</button>' +
+            '<button class="btn ghost" type="button" data-action="event-toggle" data-id="' + e.id + '" data-value="' + (e.is_published ? '0' : '1') + '">' + (e.is_published ? 'Hide' : 'Publish') + '</button>' +
+            '<button class="btn danger" type="button" data-action="event-delete" data-id="' + e.id + '" data-title="' + attr(e.title) + '">Delete</button>' +
+          '</div></td></tr>';
+      }).join('');
+    }
+    $('#evSearch').addEventListener('input', apply);
+    $('#evCat').addEventListener('change', apply);
+    $('#evStatus').addEventListener('change', apply);
+    apply();
+  }
+
+  function eventForm(e, cats) {
+    const ev = e || {};
+    const catOptions = cats.map(c => ({ value: c.slug, label: c.name }));
+    if (ev.category && !catOptions.some(c => c.value === ev.category)) catOptions.push({ value: ev.category, label: ev.category });
+    const rounds = JSON.stringify(ev.rounds && ev.rounds.length ? ev.rounds : [{ title: 'Round 1', time: '30 min', points: ['What happens in this round.'] }], null, 2);
+    const judging = JSON.stringify(ev.judging && ev.judging.length ? ev.judging : [{ label: 'Creativity' }, { label: 'Impact' }], null, 2);
+    const contact = (ev.coordinators && ev.coordinators[0]) || {};
+    return '<form id="eventForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(ev.id || '') + '">' +
+      '<fieldset class="form-section"><h3>Identity</h3><div class="grid2">' +
+        field('Event title', 'title', ev.title, { required: true, placeholder: 'Trash to Cash' }) +
+        selectField('Category', 'category', catOptions, ev.category || (catOptions[0] && catOptions[0].value) || '', { required: true }) +
+        field('Number / glyph', 'glyph', ev.glyph, { placeholder: '01' }) +
+        field('Card tagline', 'tagline', ev.tagline, { placeholder: 'Turning waste into wealth.' }) +
+        textarea('Description', 'description', ev.description, { rows: 6, span: 'span2', placeholder: 'What the event is, how it runs, what participants do.' }) +
+      '</div></fieldset>' +
+      '<fieldset class="form-section"><h3>When and where</h3><div class="grid2">' +
+        field('Starts', 'starts_at', toLocalInput(ev.starts_at), { type: 'datetime-local' }) +
+        field('Ends', 'ends_at', toLocalInput(ev.ends_at), { type: 'datetime-local' }) +
+        field('Venue', 'venue', ev.venue, { placeholder: 'Main Lawn' }) +
+        field('Display note', 'when_note', ev.when_note, { placeholder: 'Materials 4–5 days before · showcase at Daksham', hint: 'Used when dates are not fixed yet.' }) +
+        field('Duration', 'duration', ev.duration, { placeholder: '2 h 55 min' }) +
+        field('Team size', 'team_size', ev.team_size, { placeholder: 'Solo, teams of 3, solo or team' }) +
+      '</div><p class="hint" style="margin-top:8px">Leave the dates empty to show “To be announced” on the website.</p></fieldset>' +
+      '<fieldset class="form-section"><h3>Entry and registration</h3><div class="grid2">' +
+        field('Entry fee note', 'entry_fee', ev.entry_fee, { placeholder: 'Included in fest pass' }) +
+        field('Prize', 'prize', ev.prize, { placeholder: 'Winner title + keep your sales' }) +
+        field('Registration link', 'registration_url', ev.registration_url_raw || '', { placeholder: 'Defaults to the fest Google Form', hint: 'Leave empty to use the main Google Form.' }) +
+        field('Registration deadline', 'registration_deadline', toLocalInput(ev.registration_deadline), { type: 'datetime-local' }) +
+        '<div class="span2">' + checkField('Registration open', 'registration_open', ev.registration_open_raw === undefined ? true : ev.registration_open_raw, 'Shows the Register button on this event.') + '</div>' +      '</div></fieldset>' +
+      '<fieldset class="form-section"><h3>Content depth</h3><div class="grid2">' +
+        textarea('Rules', 'rules', (ev.rules || []).join('\n'), { rows: 5, placeholder: 'One rule per line' }) +
+        textarea('Skills', 'skills', (ev.skills || []).join('\n'), { rows: 5, placeholder: 'One skill per line' }) +
+        textarea('Rounds (JSON array)', 'rounds', rounds, { rows: 8, span: 'span2', hint: 'Format: [{"title":"Round name","time":"30 min","points":["point one"]}]' }) +
+        textarea('Judging (JSON array)', 'judging', judging, { rows: 6, span: 'span2', hint: 'Format: [{"label":"Creativity","weight":25,"detail":"Optional"} ]' }) +
+        field('The challenge line', 'challenge', ev.challenge, { span: 'span2', placeholder: 'One sentence shown as a pull quote.' }) +
+      '</div></fieldset>' +
+      '<fieldset class="form-section"><h3>Coordinator, image and visibility</h3><div class="grid2">' +
+        field('Coordinator name', 'contact_person', contact.name || ev.contact_person || '') +
+        field('Coordinator phone', 'contact_phone', contact.phone || ev.contact_phone || '') +
+        mediaField('Event image', 'image_url', ev.image_url, 'eventForm') +
+        field('Sort order', 'sort_order', ev.sort_order == null ? 0 : ev.sort_order, { type: 'number' }) +
+        '<div class="span2"><div class="grid2">' + checkField('Published', 'is_published', ev.is_published === undefined ? true : ev.is_published, 'Visible on the public website and in registration.') + checkField('Featured', 'is_featured', ev.is_featured, 'Highlighted on the homepage.') + '</div></div>' +
+      '</div></fieldset>' + formActions(ev.id ? 'Save changes' : 'Create event') + '</form>';
+  }
+  async function openEvent(id) {
+    const cats = await api('/api/admin/categories');
+    const ev = id ? state.events.find(e => Number(e.id) === Number(id)) : null;
+    if (id && !ev) { toast('Event not found. Refresh and try again.', 'error'); return; }
+    openModal(id ? 'Edit event' : 'New event', id ? ev.title : 'Add a challenge to the fest programme.', eventForm(ev, cats), true);
+  }
+  async function saveEvent(form) {
+    const id = fv(form, 'id');
+    const payload = {
+      title: fv(form, 'title'), category: fv(form, 'category'), glyph: fv(form, 'glyph'),
+      tagline: fv(form, 'tagline'), description: fv(form, 'description'),
+      rules: lines(fv(form, 'rules')), skills: lines(fv(form, 'skills')),
+      rounds: parseJson(fv(form, 'rounds'), 'Rounds'), judging: parseJson(fv(form, 'judging'), 'Judging'),
+      challenge: fv(form, 'challenge'), starts_at: fv(form, 'starts_at') || null, ends_at: fv(form, 'ends_at') || null,
+      when_note: fv(form, 'when_note'), duration: fv(form, 'duration'), venue: fv(form, 'venue'),
+      entry_fee: fv(form, 'entry_fee'), prize: fv(form, 'prize'), team_size: fv(form, 'team_size'),
+      registration_url: fv(form, 'registration_url'), registration_deadline: fv(form, 'registration_deadline') || null,
+      registration_open: fc(form, 'registration_open'), contact_person: fv(form, 'contact_person'), contact_phone: fv(form, 'contact_phone'),
+      image_url: fv(form, 'image_url'), sort_order: Number(fv(form, 'sort_order') || 0),
+      is_featured: fc(form, 'is_featured'), is_published: fc(form, 'is_published')
+    };
+    if (!payload.title) throw new Error('Give the event a title.');
+    if (!payload.category) throw new Error('Choose a category.');
+    await api(id ? '/api/admin/events/' + id : '/api/admin/events', { method: id ? 'PUT' : 'POST', body: payload });
+    closeModal(); toast(id ? 'Event updated.' : 'Event created.');
+    renderEvents();
+  }
+  async function openCategories() {
+    let cats;
+    try { cats = await api('/api/admin/categories'); } catch (err) { toast(err.message, 'error'); return; }
+    openModal('Event categories', 'Categories group events on the public events page.', '<div class="stack">' +
+      cats.map(c => '<div class="cat-row" data-id="' + c.id + '" style="display:grid;grid-template-columns:1fr 70px 70px auto;gap:7px;align-items:center"><input class="input" data-cat-name value="' + attr(c.name) + '"><input class="input" data-cat-glyph value="' + attr(c.glyph || '') + '" placeholder="Glyph"><input class="input" data-cat-sort type="number" value="' + attr(c.sort_order || 0) + '"><div class="row" style="flex-wrap:nowrap"><button class="btn ghost sm" type="button" data-action="category-save" data-id="' + c.id + '">Save</button><button class="icon-btn danger" type="button" data-action="category-delete" data-id="' + c.id + '" data-title="' + attr(c.name) + '">×</button></div></div>').join('') +
+      '<div style="border-top:1px solid var(--line);padding-top:14px"><p class="mono" style="margin-bottom:7px;color:var(--accent)">Add category</p><div style="display:grid;grid-template-columns:1fr 70px 70px auto;gap:7px"><input class="input" id="catNewName" placeholder="Category name"><input class="input" id="catNewGlyph" placeholder="Glyph"><input class="input" id="catNewSort" type="number" placeholder="Order"><button class="btn" type="button" data-action="category-add">Add</button></div></div>' +
+      '</div><div class="form-actions"><button class="btn ghost" type="button" data-action="close-modal">Close</button></div>', false);
+  }
+
+  /* ============================== stalls ============================== */
+  async function renderStalls() {
+    const [stalls, apps, events] = await Promise.all([api('/api/admin/stalls'), api('/api/admin/stall-registrations'), api('/api/admin/events')]);
+    state.stalls = stalls; state.stallApps = apps;
+    view.innerHTML =
+      '<div class="page-head"><div><h2>Stall directory</h2><p>' + stalls.length + ' stall(s) · ' + stalls.filter(s => s.status === 'published').length + ' published</p></div><div class="page-actions"><button class="btn ghost" type="button" data-action="download" data-path="/api/admin/export/stalls.xlsx" data-name="Stalls.xlsx">Export stalls</button><button class="btn" type="button" data-action="stall-new">+ New stall</button></div></div>' +
+      (stalls.length ? '<div class="table-wrap"><table><thead><tr><th>Stall</th><th>Number</th><th>Category</th><th>Location</th><th>Contact</th><th>Status</th><th class="r">Actions</th></tr></thead><tbody>' +
+        stalls.map(s => '<tr><td><div class="row-title">' + esc(s.name) + '</div><div class="row-sub">' + esc(s.description || '') + '</div></td><td class="mono">' + esc(s.stall_number) + '</td><td>' + esc(s.category || 'General') + '</td><td>' + esc(s.location || '—') + '</td><td class="tiny">' + esc(s.contact || '—') + '</td><td>' + (s.status === 'published' ? badge('Published', 'ok') : badge('Hidden', 'muted')) + '</td><td class="r"><div class="cell-actions"><button class="btn ghost" type="button" data-action="stall-edit" data-id="' + s.id + '">Edit</button><button class="btn ghost" type="button" data-action="stall-toggle" data-id="' + s.id + '" data-value="' + (s.status === 'published' ? '0' : '1') + '">' + (s.status === 'published' ? 'Hide' : 'Publish') + '</button><button class="btn danger" type="button" data-action="stall-delete" data-id="' + s.id + '" data-title="' + attr(s.name) + '">Delete</button></div></td></tr>').join('') +
+        '</tbody></table></div>' : '<div class="card"><div class="empty"><b>No stalls in the directory yet</b>Add stalls as they are confirmed. Published stalls appear on the site.<button class="btn" type="button" data-action="stall-new">Add a stall</button></div></div>') +
+      '<div class="section-gap"></div>' +
+      '<div class="page-head"><div><h2>Stall applications</h2><p>' + apps.length + ' application(s) · stall holders and teams</p></div><div class="page-actions"><button class="btn ghost" type="button" data-action="import-stalls">Import CSV</button><button class="btn ghost" type="button" data-action="download" data-path="/api/admin/export/stall-registrations.xlsx" data-name="Stall-Registrations.xlsx">Export applications</button><button class="btn" type="button" data-action="stall-app-new">+ Add application</button></div></div>' +
+      (apps.length ? '<div class="table-wrap"><table><thead><tr><th>Stall / team</th><th>Contact</th><th>College</th><th>Payment ref</th><th>Status</th><th>Source</th><th class="r">Actions</th></tr></thead><tbody>' +
+        apps.map(a => '<tr><td><div class="row-title">' + esc(a.stall_name || a.team_name || 'Unassigned') + '</div><div class="row-sub">' + esc(a.team_name && a.stall_name ? a.team_name : '') + (a.stall_number ? ' · Stall ' + esc(a.stall_number) : '') + '</div></td><td><div class="row-title">' + esc(a.full_name) + '</div><div class="row-sub">' + esc([a.email, a.phone].filter(Boolean).join(' · ') || '—') + '</div></td><td>' + esc(a.college || '—') + '</td><td>' + esc(a.payment_ref || '—') + '</td><td><select class="input" style="padding:5px 7px;font-size:11px;width:auto" data-stall-status="' + a.id + '">' + ['pending', 'verified', 'rejected'].map(s => '<option value="' + s + '"' + (a.status === s ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') + '</select></td><td class="tiny">' + esc(a.source || '—') + '</td><td class="r"><button class="btn danger" type="button" data-action="stall-app-delete" data-id="' + a.id + '">Delete</button></td></tr>').join('') +
+        '</tbody></table></div>' : '<div class="card"><div class="empty"><b>No stall applications yet</b>Import the stall Google Form CSV or add an application manually.<button class="btn" type="button" data-action="import-stalls" style="margin-left:8px">Import CSV</button></div></div>');
+  }
+  function stallForm(s) {
+    const st = s || {};
+    return '<form id="stallForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(st.id || '') + '"><div class="grid2">' +
+      field('Stall name', 'name', st.name, { required: true, placeholder: 'The Upcycle Corner' }) +
+      field('Stall number', 'stall_number', st.stall_number, { required: true, placeholder: 'S-01' }) +
+      field('Category', 'category', st.category, { placeholder: 'Eco, Food, Merch…' }) +
+      field('Location', 'location', st.location, { placeholder: 'Main Lawn' }) +
+      textarea('Description', 'description', st.description, { rows: 4, span: 'span2' }) +
+      field('Contact info', 'contact', st.contact, { span: 'span2', placeholder: 'Name · phone · Instagram' }) +
+      mediaField('Stall image', 'image_url', st.image_url, 'stallForm') +
+      field('Glyph', 'glyph', st.glyph) + field('Sort order', 'sort_order', st.sort_order || 0, { type: 'number' }) +
+      '<div class="span2">' + checkField('Published', 'is_published', st.status === undefined ? true : st.status === 'published', 'Show this stall in the public directory and homepage stall preview.') + '</div>' +
+      '</div>' + formActions(st.id ? 'Save changes' : 'Create stall') + '</form>';
+  }
+  async function openStall(id) {
+    const s = id ? (state.stalls || []).find(x => Number(x.id) === Number(id)) : null;
+    if (id && !s) { toast('Stall not found.', 'error'); return; }
+    openModal(id ? 'Edit stall' : 'New stall', 'Directory details for the public stalls page.', stallForm(s));
+  }
+  async function saveStall(form) {
+    const id = fv(form, 'id');
+    const body = {
+      name: fv(form, 'name'), stall_number: fv(form, 'stall_number'), category: fv(form, 'category'),
+      location: fv(form, 'location'), description: fv(form, 'description'), contact: fv(form, 'contact'),
+      image_url: fv(form, 'image_url'), glyph: fv(form, 'glyph'), sort_order: Number(fv(form, 'sort_order') || 0),
+      is_published: fc(form, 'is_published')
+    };
+    if (!body.name || !body.stall_number) throw new Error('Stall name and number are required.');
+    await api(id ? '/api/admin/stalls/' + id : '/api/admin/stalls', { method: id ? 'PUT' : 'POST', body });
+    closeModal(); toast(id ? 'Stall updated.' : 'Stall created.'); renderStalls();
+  }
+  function stallAppForm(stalls) {
+    return '<form id="stallAppForm" autocomplete="off"><div class="grid2">' +
+      selectField('Assign to stall', 'stall_id', [{ value: '', label: 'Unassigned / not in directory' }].concat((stalls || []).map(s => ({ value: s.id, label: s.stall_number + ' · ' + s.name }))), '') +
+      field('Team / business name', 'team_name', '', { placeholder: 'Team Upcycle' }) +
+      field('Contact person', 'full_name', '', { required: true }) +
+      field('Email', 'email', '', { type: 'email' }) +
+      field('Phone', 'phone', '') +
+      field('College', 'college', '') +
+      textarea('What they will sell / do', 'description', '', { rows: 3, span: 'span2' }) +
+      field('Payment reference', 'payment_ref', '') +
+      field('Payment proof URL', 'payment_proof_url', '') +
+      selectField('Status', 'status', [{ value: 'pending', label: 'Pending' }, { value: 'verified', label: 'Verified' }, { value: 'rejected', label: 'Rejected' }], 'pending') +
+      '</div>' + formActions('Save application') + '</form>';
+  }
+
+  /* ============================== announcements ============================== */
+  async function renderAnnouncements() {
+    const list = await api('/api/admin/announcements');
+    state.announcements = list;
+    view.innerHTML = '<div class="page-head"><div><h2>All announcements</h2><p>' + list.length + ' notice(s) · ' + list.filter(a => a.is_active).length + ' active</p></div><div class="page-actions"><button class="btn" type="button" data-action="ann-new">+ New announcement</button></div></div>' +
+      (list.length ? '<div class="ann-list">' + list.map(a => {
+        const active = !!a.is_active;
+        return '<article class="ann"><div><h3>' + esc(a.title) + (a.pinned ? badge('Pinned', 'info') : '') + (a.is_active ? badge('Active', 'ok') : badge('Hidden', 'muted')) + '</h3><p>' + esc(a.content) + '</p><div class="meta">' +
+          (a.show_banner ? '<span>Banner</span>' : '') + (a.show_popup ? '<span>Popup</span>' : '') +
+          '<span>Priority: ' + esc(a.priority || 'normal') + '</span>' + (a.starts_at ? '<span>From ' + esc(fmtDateTime(a.starts_at)) + '</span>' : '') + (a.expires_at ? '<span>Until ' + esc(fmtDateTime(a.expires_at)) + '</span>' : '') +
+          (a.link_url ? '<span>Link: ' + esc(a.link_url) + '</span>' : '') + '</div></div><div class="ann-actions">' +
+          '<button class="btn ghost sm" type="button" data-action="ann-edit" data-id="' + a.id + '">Edit</button>' +
+          '<button class="btn ghost sm" type="button" data-action="ann-toggle" data-id="' + a.id + '" data-value="' + (active ? '0' : '1') + '">' + (active ? 'Hide' : 'Activate') + '</button>' +
+          '<button class="btn danger sm" type="button" data-action="ann-delete" data-id="' + a.id + '" data-title="' + attr(a.title) + '">Delete</button></div></article>';
+      }).join('') + '</div>' : '<div class="card"><div class="empty"><b>No announcements yet</b>Announcements can appear as a banner at the top of the site or as a popup.<button class="btn" type="button" data-action="ann-new">Post an announcement</button></div></div>');
+  }
+  function annForm(a) {
+    const x = a || {};
+    return '<form id="annForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(x.id || '') + '"><div class="grid2">' +
+      field('Title', 'title', x.title, { required: true, span: 'span2' }) +
+      textarea('Message', 'content', x.content, { required: true, rows: 5, span: 'span2' }) +
+      selectField('Priority', 'priority', [{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }, { value: 'urgent', label: 'Urgent' }], x.priority || 'normal') +
+      field('Link URL', 'link_url', x.link_url, { placeholder: '/register.html or https://…' }) +
+      field('Link label', 'link_label', x.link_label, { placeholder: 'Register now' }) +
+      field('Starts showing', 'starts_at', toLocalInput(x.starts_at), { type: 'datetime-local' }) +
+      field('Expires', 'expires_at', toLocalInput(x.expires_at), { type: 'datetime-local' }) +
+      '<div class="span2"><div class="grid2">' + checkField('Active', 'is_active', x.is_active === undefined ? true : !!x.is_active, 'Visible on the site while active and within the start/expiry window.') + checkField('Show as banner', 'show_banner', x.show_banner === undefined ? true : !!x.show_banner, 'The strip at the top of the homepage.') + checkField('Show as popup', 'show_popup', !!x.show_popup, 'Opens once when someone visits the site.') + checkField('Pin to top', 'pinned', !!x.pinned, 'Pinned notices are listed first.') + '</div></div>' +
+      '</div>' + formActions(x.id ? 'Save changes' : 'Publish announcement') + '</form>';
+  }
+  async function openAnn(id) {
+    const a = id ? (state.announcements || []).find(x => Number(x.id) === Number(id)) : null;
+    if (id && !a) { toast('Announcement not found.', 'error'); return; }
+    openModal(id ? 'Edit announcement' : 'New announcement', 'Active announcements appear on the public website.', annForm(a));
+  }
+  async function saveAnn(form) {
+    const id = fv(form, 'id');
+    const body = {
+      title: fv(form, 'title'), content: fv(form, 'content'), priority: fv(form, 'priority'),
+      link_url: fv(form, 'link_url'), link_label: fv(form, 'link_label'),
+      starts_at: fv(form, 'starts_at') || null, expires_at: fv(form, 'expires_at') || null,
+      is_active: fc(form, 'is_active'), show_banner: fc(form, 'show_banner'), show_popup: fc(form, 'show_popup'), pinned: fc(form, 'pinned')
+    };
+    if (!body.title || !body.content) throw new Error('Title and message are required.');
+    await api(id ? '/api/admin/announcements/' + id : '/api/admin/announcements', { method: id ? 'PUT' : 'POST', body });
+    closeModal(); toast(id ? 'Announcement updated.' : 'Announcement published.'); renderAnnouncements();
+  }
+
+  /* ============================== schedule ============================== */
+  async function renderSchedule() {
+    const [slots, events, settings] = await Promise.all([api('/api/admin/schedule'), api('/api/admin/events'), api('/api/admin/settings')]);
+    state.slots = slots; state.events = events; state.settings = settings;
+    const groups = {};
+    slots.forEach(s => { const day = s.day || 'Day 1'; (groups[day] = groups[day] || []).push(s); });
+    const days = Object.keys(groups).sort((a, b) => Number((a.match(/\d+/) || [0])[0]) - Number((b.match(/\d+/) || [0])[0]));
+    view.innerHTML = '<div class="page-head"><div><h2>Running order</h2><p>' + slots.length + ' activity(ies) across ' + days.length + ' day(s)</p></div><div class="page-actions"><button class="btn" type="button" data-action="slot-new">+ New activity</button></div></div>' +
+      (slots.length ? '<div class="timeline">' + days.map(day => '<section class="tl-day"><h3>' + esc(day) + ' <span class="tiny" style="letter-spacing:0;text-transform:none">· ' + groups[day].length + ' activities</span></h3>' + groups[day].map(s => {
+        const start = s.starts_at ? fmtTime(s.starts_at) : (s.start_time || '—');
+        const end = s.ends_at ? fmtTime(s.ends_at) : (s.end_time || '');
+        return '<div class="tl-item"><div class="tl-time"><b>' + esc(start) + (end ? ' – ' + esc(end) : '') + '</b>' + esc(fmtDate(s.starts_at)) + '</div><div class="tl-body"><b>' + esc(s.title) + '</b><p>' + esc([s.event_title, s.venue].filter(Boolean).join(' · ') || s.description || 'Venue to be announced') + '</p><div class="chips">' + (s.is_published ? badge('Published', 'ok') : badge('Hidden', 'muted')) + badge(s.status || 'upcoming', s.status === 'ongoing' ? 'info' : s.status === 'completed' ? 'muted' : 'warn') + (s.category ? '<span class="chip">' + esc(s.category) + '</span>' : '') + '</div></div><div class="tl-actions"><button class="btn ghost" type="button" data-action="slot-edit" data-id="' + s.id + '">Edit</button><button class="btn ghost" type="button" data-action="slot-toggle" data-id="' + s.id + '" data-value="' + (s.is_published ? '0' : '1') + '">' + (s.is_published ? 'Hide' : 'Publish') + '</button><button class="btn danger" type="button" data-action="slot-delete" data-id="' + s.id + '" data-title="' + attr(s.title) + '">Delete</button></div></div>';
+      }).join('') + '</section>').join('') + '</div>' : '<div class="card"><div class="empty"><b>No activities on the schedule yet</b>Add the opening ceremony, rounds, marketplace and prize giving. Published slots appear on the homepage and schedule page.<button class="btn" type="button" data-action="slot-new">Add the first activity</button></div></div>');
+  }
+  function slotForm(s, events, settings) {
+    const x = s || {};
+    const evOptions = [{ value: '', label: 'No linked event' }].concat((events || []).map(e => ({ value: e.id, label: e.title })));
+    const existingDay = x.day || 'Day 1';
+    const dayOptions = ['Day 1', 'Day 2', 'Day 3'].map(d => ({ value: d, label: d }));
+    if (!dayOptions.some(d => d.value === existingDay)) dayOptions.push({ value: existingDay, label: existingDay });
+    const defaultDate = (settings && settings.start_date ? String(settings.start_date).slice(0, 10) : '') || new Date().toISOString().slice(0, 10);
+    return '<form id="slotForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(x.id || '') + '"><div class="grid2">' +
+      field('Activity title', 'title', x.title, { required: true, span: 'span2', placeholder: 'Opening ceremony' }) +
+      selectField('Day', 'day', dayOptions, existingDay) +
+      selectField('Linked event', 'event_id', evOptions, x.event_id || '') +
+      field('Date', 'date', dateInput(x.starts_at) || defaultDate, { type: 'date', required: true }) +
+      field('Start time', 'start_time', timeInput(x.starts_at) || x.start_time || '09:00', { type: 'time', required: true }) +
+      field('End time', 'end_time', timeInput(x.ends_at) || x.end_time || '10:00', { type: 'time' }) +
+      field('Venue', 'venue', x.venue, { placeholder: 'Main Auditorium' }) +
+      selectField('Status', 'status', [{ value: 'upcoming', label: 'Upcoming' }, { value: 'ongoing', label: 'Ongoing' }, { value: 'completed', label: 'Completed' }], x.status || 'upcoming') +
+      field('Category label', 'category', x.category, { placeholder: 'Ceremony, Round, Marketplace…' }) +
+      field('Sort order', 'sort_order', x.sort_order || 0, { type: 'number' }) +
+      textarea('Description', 'description', x.description, { rows: 3, span: 'span2' }) +
+      '<div class="span2">' + checkField('Published', 'is_published', x.is_published === undefined ? true : !!x.is_published, 'Shows on the fest schedule and homepage preview.') + '</div>' +
+      '</div>' + formActions(x.id ? 'Save changes' : 'Add to schedule') + '</form>';
+  }
+  async function openSlot(id) {
+    const [events, settings] = await Promise.all([api('/api/admin/events'), api('/api/admin/settings')]);
+    state.settings = settings;
+    const s = id ? (state.slots || []).find(x => Number(x.id) === Number(id)) : null;
+    if (id && !s) { toast('Schedule slot not found.', 'error'); return; }
+    openModal(id ? 'Edit schedule activity' : 'New schedule activity', 'Day-wise running order for the public schedule.', slotForm(s, events, settings));
+    const form = document.getElementById('slotForm');
+    if (form) {
+      const date = fe(form, 'date'); const day = fe(form, 'day');
+      if (date && day) date.addEventListener('change', () => { const d = dayForDate(date.value); if (d && Array.from(day.options).some(o => o.value === d)) day.value = d; });
+    }
+  }
+  async function saveSlot(form) {
+    const id = fv(form, 'id');
+    const body = {
+      title: fv(form, 'title'), day: fv(form, 'day'), event_id: fv(form, 'event_id') || null,
+      date: fv(form, 'date'), start_time: fv(form, 'start_time'), end_time: fv(form, 'end_time'),
+      venue: fv(form, 'venue'), status: fv(form, 'status'), category: fv(form, 'category'),
+      sort_order: Number(fv(form, 'sort_order') || 0), description: fv(form, 'description'),
+      is_published: fc(form, 'is_published')
+    };
+    if (!body.title) throw new Error('Give the activity a title.');
+    if (!body.date || !body.start_time) throw new Error('Pick a date and start time.');
+    await api(id ? '/api/admin/schedule/' + id : '/api/admin/schedule', { method: id ? 'PUT' : 'POST', body });
+    closeModal(); toast(id ? 'Schedule updated.' : 'Activity added.'); renderSchedule();
+  }
+
+  /* ============================== registrations ============================== */
+  async function renderRegistrations() {
+    const [regs, events, settings, stats] = await Promise.all([api('/api/admin/registrations'), api('/api/admin/events'), api('/api/admin/settings'), api('/api/admin/stats')]);
+    state.registrations = regs; state.events = events; state.settings = settings;
+    const totalEvents = events.length;
+    view.innerHTML =
+      '<div class="page-head"><div><h2>Student passes</h2><p>' + regs.length + ' registered · ' + stats.verified_registrations + ' verified · ' + stats.pending_registrations + ' pending</p></div><div class="page-actions"><button class="btn ghost" type="button" data-action="import-form">Import Google Form</button><button class="btn ghost" type="button" data-action="reg-new">+ Manual entry</button><button class="btn" type="button" data-action="download" data-path="/api/admin/export/all.xlsx" data-name="Daksham-Master.xlsx">Excel master</button></div></div>' +
+      '<div class="grid four" style="margin-bottom:16px">' +
+        statCard('Total passes', stats.total_registrations, 'Google Form + manual', 'tone-ok') +
+        statCard('Verified', stats.verified_registrations, 'Payment checked', 'tone-info') +
+        statCard('Pending', stats.pending_registrations, 'Awaiting verification', 'tone-warn') +
+        statCard('Colleges', stats.internal_students + ' / ' + stats.external_students, 'Internal / external', '') +
+      '</div>' +
+      '<div class="toolbar"><input type="search" id="regSearch" placeholder="Search name, email, pass ID, transaction…"><select id="regStatus"><option value="">All payment states</option><option value="verified">Verified</option><option value="pending">Pending</option><option value="rejected">Rejected</option></select><select id="regType"><option value="">All universities</option><option value="internal">Internal</option><option value="external">External</option></select><select id="regEvent"><option value="">All events</option>' + events.map(e => '<option value="' + e.id + '">' + esc(e.title) + '</option>').join('') + '</select><span class="spacer"></span><span class="tiny" id="regCount"></span></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>Pass ID</th><th>Student</th><th>University</th><th>Selected events</th><th>Payment</th><th>Source</th><th>Registered</th><th class="r">Actions</th></tr></thead><tbody id="regBody"></tbody></table></div>' +
+      '<div class="section-gap"></div>' +
+      '<div class="grid two"><section class="card"><div class="card-h"><div><h2>Export rosters</h2><p>Students grouped per event for attendance and judging</p></div><button class="btn ghost sm" type="button" data-action="download" data-path="/api/admin/export/events-participation.xlsx" data-name="Event-Participation.xlsx">All events</button></div><div class="card-b"><div class="export-grid">' +
+        events.map(e => {
+          const count = regs.reduce((n, r) => n + (r.selected_events.some(x => Number(x.id) === Number(e.id)) ? 1 : 0), 0);
+          return exportButton(e.title, count + ' participant(s)', '/api/admin/export/events/' + e.id + '/participants.xlsx', 'XLS', safe(e.slug) + '-participants.xlsx');
+        }).join('') +
+      '</div></div></section>' +
+      '<section class="card"><div class="card-h"><div><h2>Spreadsheet reports</h2><p>Download the data at any time</p></div></div><div class="card-b"><div class="export-grid">' +
+        exportButton('Master workbook', 'All sheets combined', '/api/admin/export/all.xlsx', 'XLS', 'Daksham-Master.xlsx') +
+        exportButton('Student passes', 'Pass ID + events', '/api/admin/export/registrations.xlsx', 'XLS', 'Daksham-Registrations.xlsx') +
+        exportButton('Stall applications', 'Stall holders', '/api/admin/export/stall-registrations.xlsx', 'XLS', 'Daksham-Stall-Registrations.xlsx') +
+        exportButton('CSV fallback', 'Students as CSV', '/api/admin/export/registrations.csv', 'CSV', 'Daksham-Registrations.csv') +
+      '</div><p class="help" style="margin-top:12px">Every file opens in Excel. The master workbook contains registrations, event participation, stalls, stall applications and one roster per event.</p></div></section></div>';
+
+    const body = $('#regBody');
+    const eventNames = id => (events.find(e => Number(e.id) === Number(id)) || {}).title || 'Event';
+    const apply = () => {
+      const q = $('#regSearch').value.trim().toLowerCase();
+      const status = $('#regStatus').value;
+      const type = $('#regType').value;
+      const ev = $('#regEvent').value;
+      let shown = 0;
+      Array.from(body.querySelectorAll('tr')).forEach(tr => {
+        const ok = (!q || tr.dataset.search.includes(q)) && (!status || tr.dataset.status === status) && (!type || tr.dataset.type === type) && (!ev || (tr.dataset.events || '').split(',').includes(ev));
+        tr.hidden = !ok; if (ok) shown++;
+      });
+      $('#regCount').textContent = shown + ' shown';
+    };
+    if (!regs.length) {
+      body.innerHTML = '<tr><td colspan="8"><div class="empty"><b>No student passes yet</b>Import the Google Form CSV, or add a walk-in manually. Students can also confirm their pass on the registration page after paying.<button class="btn" type="button" data-action="import-form">Import Google Form CSV</button></div></td></tr>';
+    } else {
+      body.innerHTML = regs.map(r => {
+        const evIds = r.selected_events.map(e => e.id);
+        const evTitles = r.selected_events.map(e => e.title);
+        return '<tr data-search="' + attr([r.student_id, r.full_name, r.email, r.phone, r.university_name, r.payment_ref, r.source, evTitles.join(' ')].join(' ').toLowerCase()) + '" data-status="' + attr(r.payment_status) + '" data-type="' + attr(r.university_type) + '" data-events="' + attr(evIds.join(',')) + '">' +
+          '<td class="mono">' + esc(r.student_id) + '</td>' +
+          '<td><div class="row-title">' + esc(r.full_name) + '</div><div class="row-sub">' + esc(r.email) + (r.phone ? ' · ' + esc(r.phone) : '') + '</div></td>' +
+          '<td>' + esc(r.university_name || '—') + '<div class="row-sub">' + esc(r.university_type) + '</div></td>' +
+          '<td><div class="chips">' + (evTitles.length ? evTitles.map(t => '<span class="chip">' + esc(t) + '</span>').join('') : '<span class="tiny">No events selected</span>') + '</div></td>' +
+          '<td><select class="input" style="padding:5px 7px;font-size:11px;width:auto" data-payment-status="' + r.id + '">' + ['pending', 'verified', 'rejected'].map(s => '<option value="' + s + '"' + (String(r.payment_status).toLowerCase() === s ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') + '</select><div class="row-sub">' + esc(r.payment_ref || 'No transaction ID') + '</div></td>' +
+          '<td class="tiny">' + esc(r.source || '—') + '</td>' +
+          '<td class="tiny">' + esc(fmtDate(r.created_at)) + '</td>' +
+          '<td class="r"><div class="cell-actions"><a class="btn ghost" href="' + attr(publicBase() + '/register.html?pass=' + encodeURIComponent(r.student_id)) + '" target="_blank" rel="noopener noreferrer">Pass</a><button class="btn ghost" type="button" data-action="reg-edit" data-id="' + r.id + '">Edit</button><button class="btn danger" type="button" data-action="reg-delete" data-id="' + r.id + '" data-title="' + attr(r.full_name) + '">Delete</button></div></td></tr>';
+      }).join('');
+    }
+    $('#regSearch').addEventListener('input', apply);
+    $('#regStatus').addEventListener('change', apply);
+    $('#regType').addEventListener('change', apply);
+    $('#regEvent').addEventListener('change', apply);
+    apply();
+  }
+  function safe(v) { return String(v || 'event').replace(/[^a-z0-9_-]+/gi, '-'); }
+  function regForm(r, events) {
+    const x = r || {};
+    const selected = new Set((x.selected_events || []).map(e => Number(e.id)));
+    return '<form id="regForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(x.id || '') + '"><div class="grid2">' +
+      field('Full name', 'full_name', x.full_name, { required: true }) +
+      field('Email', 'email', x.email, { type: 'email', required: true }) +
+      field('Phone', 'phone', x.phone) +
+      selectField('University type', 'university_type', [{ value: 'internal', label: 'Internal · our university' }, { value: 'external', label: 'External · other university' }], x.university_type || 'external') +
+      field('University / college', 'university_name', x.university_name, { span: 'span2' }) +
+      field('Payment reference', 'payment_ref', x.payment_ref, { placeholder: 'Transaction ID / UTR' }) +
+      selectField('Payment status', 'payment_status', [{ value: 'pending', label: 'Pending' }, { value: 'verified', label: 'Verified' }, { value: 'rejected', label: 'Rejected' }], x.payment_status || 'pending') +
+      field('Payment proof URL', 'payment_proof_url', x.payment_proof_url, { span: 'span2', placeholder: 'Google Drive screenshot link' }) +
+      '<div class="span2"><div class="field"><span class="field-label">Events enrolled <small>' + selected.size + ' selected</small></span><div class="check-grid">' +
+        (events || []).map(e => '<label class="checkline"><input type="checkbox" name="selected_event_ids" value="' + e.id + '"' + (selected.has(Number(e.id)) ? ' checked' : '') + '><span><b>' + esc(e.title) + '</b><small>' + esc(e.category_name || e.category) + '</small></span></label>').join('') +
+      '</div></div></div>' +
+      textarea('Internal notes', 'notes', x.notes, { rows: 2, span: 'span2' }) +
+      '</div>' + formActions(x.id ? 'Save student pass' : 'Create student pass') + '</form>';
+  }
+  async function openReg(id) {
+    const events = state.events && state.events.length ? state.events : await api('/api/admin/events');
+    const r = id ? (state.registrations || []).find(x => Number(x.id) === Number(id)) : null;
+    if (id && !r) { toast('Registration not found.', 'error'); return; }
+    openModal(id ? 'Edit student pass' : 'Manual registration', id ? r.student_id : 'Add a walk-in or a student whose form is missing.', regForm(r, events), true);
+  }
+  async function saveReg(form) {
+    const id = fv(form, 'id');
+    const ids = $$('input[name="selected_event_ids"]:checked', form).map(el => Number(el.value));
+    const body = {
+      full_name: fv(form, 'full_name'), email: fv(form, 'email'), phone: fv(form, 'phone'),
+      university_type: fv(form, 'university_type'), university_name: fv(form, 'university_name'),
+      payment_ref: fv(form, 'payment_ref'), payment_proof_url: fv(form, 'payment_proof_url'),
+      payment_status: fv(form, 'payment_status'), notes: fv(form, 'notes'), selected_event_ids: ids
+    };
+    await api(id ? '/api/admin/registrations/' + id : '/api/admin/registrations', { method: id ? 'PUT' : 'POST', body });
+    closeModal(); toast(id ? 'Student pass updated.' : 'Student pass created.'); renderRegistrations();
+  }
+  async function openImportForm() {
+    const settings = state.settings || await api('/api/admin/settings');
+    const webhook = location.origin + '/api/webhooks/google-form?token=' + (settings.webhook_token || '');
+    openModal('Import Google Form responses', 'Turn the Google Sheet into portal passes and event rosters.', '<div class="stack">' +
+      '<div class="form-note"><b>How to export:</b> open the Google Form → Responses → link to Sheets → in Sheets choose File → Download → Comma-separated values (.csv). Upload that file below. The importer recognises columns such as Email Address, Full Name, Phone Number, Student Type, College/University Name, Transaction ID and Payment Screenshot.</div>' +
+      '<form id="importForm"><div class="field"><label for="csvFile">CSV file <small>or paste the rows below</small></label><input class="input" id="csvFile" type="file" accept=".csv,text/csv,text/plain"><textarea class="input" name="csv" id="importCsv" rows="9" placeholder="Timestamp,Email Address,Full Name,Phone Number,Student Type,College/University Name,Transaction ID,Payment Screenshot&#10;…" style="margin-top:8px"></textarea></div>' +
+      '<label class="checkline"><input type="checkbox" name="verify"><span><b>Mark imported payments as verified</b><small>Use this only after checking the transaction IDs and screenshots.</small></span></label>' +
+      '<div id="importResult"></div>' +
+      '<div class="form-actions"><button class="btn ghost" type="button" data-action="close-modal">Close</button><button class="btn" type="submit">Import responses</button></div></form>' +
+      '<div class="form-section"><h3>Live webhook (optional)</h3><p class="help">If you want new Google Form responses to appear automatically, add an Apps Script trigger that POSTs each response as JSON to this URL. The token is secret.</p><div class="token-box" style="margin-top:8px"><code id="hookUrl">' + esc(webhook) + '</code><button class="btn ghost sm" type="button" data-action="copy-text" data-text="' + attr(webhook) + '">Copy</button></div><div class="row" style="margin-top:8px"><button class="btn ghost sm" type="button" data-action="rotate-webhook">New token</button><span class="tiny">Rotating the token breaks any existing automation until you update it.</span></div></div>' +
+      '</div>');
+    const file = $('#csvFile');
+    file.addEventListener('change', () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => { $('#importCsv').value = String(reader.result || ''); toast('CSV loaded. Review it, then import.', 'info'); };
+      reader.readAsText(f);
+    });
+  }
+  async function saveImport(form) {
+    const csv = fv(form, 'csv');
+    if (!csv) throw new Error('Upload a CSV or paste the rows first.');
+    const result = await api('/api/admin/import/google-form', { method: 'POST', body: { csv, verify: fc(form, 'verify') } });
+    const box = $('#importResult');
+    if (box) box.innerHTML = '<div class="form-note" style="background:var(--ok-bg);border-color:var(--ok);color:var(--ok)"><b>Import complete.</b> ' + result.imported + ' new, ' + result.updated + ' updated, ' + result.skipped + ' skipped.' + (result.errors && result.errors.length ? '<br>' + result.errors.map(esc).join('<br>') : '') + '</div>';
+    toast('Imported ' + result.imported + ' new and updated ' + result.updated + ' registration(s).');
+    renderRegistrations();
+  }
+  async function openImportStalls() {
+    openModal('Import stall applications', 'Bring the stall Google Form responses into the portal.', '<form id="stallImportForm"><div class="field"><label for="stallCsvFile">CSV file</label><input class="input" id="stallCsvFile" type="file" accept=".csv,text/csv,text/plain"><textarea class="input" name="csv" id="stallImportCsv" rows="9" placeholder="Stall name,Contact person,Email,Phone,College,Transaction ID,Screenshot…" style="margin-top:8px"></textarea></div><label class="checkline"><input type="checkbox" name="verify"><span><b>Mark applications as verified</b><small>Only after checking payment.</small></span></label><div class="form-actions"><button class="btn ghost" type="button" data-action="close-modal">Cancel</button><button class="btn" type="submit">Import applications</button></div></form>');
+    const file = $('#stallCsvFile');
+    file.addEventListener('change', () => {
+      const f = file.files && file.files[0]; if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => { $('#stallImportCsv').value = String(reader.result || ''); };
+      reader.readAsText(f);
+    });
+  }
+
+  /* ============================== media ============================== */
+  async function renderMedia() {
+    const media = await api('/api/admin/media');
+    state.media = media;
+    view.innerHTML = '<div class="page-head"><div><h2>Media library</h2><p>' + media.length + ' file(s) · used for event, stall, sponsor and team images</p></div></div>' +
+      '<div class="card" style="margin-bottom:16px"><div class="card-b"><div class="drop" id="dropZone"><b>Drop an image here, or click to upload</b><span>PNG, JPEG, WebP or GIF · up to 5 MB</span><input id="mediaFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div><div class="row" style="margin-top:10px"><input class="input" id="mediaAlt" placeholder="Alt text (describe the image for accessibility)" style="flex:1;min-width:220px"></div></div></div>' +
+      (media.length ? '<div class="media-grid">' + media.map(m => '<article class="media-card"><img src="' + attr(m.url) + '" alt="' + attr(m.alt || '') + '" loading="lazy"><div class="mb"><b title="' + attr(m.filename) + '">' + esc(m.alt || m.filename) + '</b><span>' + esc(fmtBytes(m.size)) + ' · ' + esc(String(m.mime || '').replace('image/', '')) + '</span></div><div class="ma"><button class="icon-btn" type="button" data-action="copy-text" data-text="' + attr(m.url) + '" title="Copy URL">⎘</button><button class="icon-btn danger" type="button" data-action="media-delete" data-id="' + m.id + '" title="Delete">×</button></div></article>').join('') + '</div>' : '<div class="card"><div class="empty"><b>No images uploaded yet</b>Upload posters, event photos and sponsor logos here, then pick them inside any content form.</div></div>');
+
+    const file = $('#mediaFile'); const drop = $('#dropZone');
+    drop.addEventListener('click', () => file.click());
+    file.addEventListener('change', async () => {
+      const f = file.files && file.files[0]; if (!f) return;
+      try { await handleMediaUpload(f); } catch (err) { toast(err.message, 'error'); }
+    });
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', async e => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!f) return;
+      try { await handleMediaUpload(f); } catch (err) { toast(err.message, 'error'); }
+    });
+  }
+  function fmtBytes(n) {
+    const x = Number(n) || 0;
+    if (x < 1024) return x + ' B';
+    if (x < 1048576) return Math.round(x / 1024) + ' KB';
+    return (x / 1048576).toFixed(1) + ' MB';
+  }
+  async function handleMediaUpload(file) {
+    if (!file.type || !file.type.startsWith('image/')) throw new Error('Please choose an image file.');
+    const alt = ($('#mediaAlt') && $('#mediaAlt').value.trim()) || file.name.replace(/\.[^.]+$/, '');
+    await uploadImage(file, alt);
+    toast('Image uploaded.');
+    renderMedia();
+  }
+  function uploadImage(file, alt) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read that file.'));
+      reader.onload = async () => {
+        try {
+          const result = await api('/api/admin/upload', { method: 'POST', body: { data: reader.result, mime: file.type, alt } });
+          resolve(result.media);
+        } catch (err) { reject(err); }
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /* ============================== partners ============================== */
+  async function renderPartners() {
+    const [sponsors, team] = await Promise.all([api('/api/admin/sponsors'), api('/api/admin/team')]);
+    state.sponsors = sponsors; state.team = team;
+    view.innerHTML = '<div class="page-head"><div><h2>Sponsors</h2><p>Shown on the homepage sponsor wall and in Reel Rush</p></div><div class="page-actions"><button class="btn" type="button" data-action="sponsor-new">+ New sponsor</button></div></div>' +
+      (sponsors.length ? '<div class="table-wrap"><table><thead><tr><th>Sponsor</th><th>Tier</th><th>Website</th><th>Logo</th><th>Order</th><th class="r">Actions</th></tr></thead><tbody>' + sponsors.map(s => '<tr><td class="row-title">' + esc(s.name) + '</td><td><span class="chip">' + esc(s.tier || 'Partner') + '</span></td><td class="tiny">' + (s.website_url ? '<a href="' + attr(s.website_url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.website_url) + '</a>' : '—') + '</td><td>' + (s.logo_url ? '<img src="' + attr(s.logo_url) + '" alt="" style="width:56px;height:34px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:3px">' : '<span class="tiny">No logo</span>') + '</td><td class="mono">' + esc(s.tier_rank || 9) + ' / ' + esc(s.sort_order || 0) + '</td><td class="r"><div class="cell-actions"><button class="btn ghost" type="button" data-action="sponsor-edit" data-id="' + s.id + '">Edit</button><button class="btn danger" type="button" data-action="sponsor-delete" data-id="' + s.id + '" data-title="' + attr(s.name) + '">Delete</button></div></td></tr>').join('') + '</tbody></table></div>' : '<div class="card"><div class="empty"><b>No sponsors yet</b>Add the title sponsor and partners so the sponsor section appears on the site.<button class="btn" type="button" data-action="sponsor-new">Add a sponsor</button></div></div>') +
+      '<div class="section-gap"></div>' +
+      '<div class="page-head"><div><h2>Core team</h2><p>Shown on the About page</p></div><div class="page-actions"><button class="btn" type="button" data-action="team-new">+ New member</button></div></div>' +
+      (team.length ? '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Group</th><th>Contact</th><th>Photo</th><th class="r">Actions</th></tr></thead><tbody>' + team.map(m => '<tr><td class="row-title">' + esc(m.name) + '</td><td>' + esc(m.role || '—') + '</td><td><span class="chip">' + esc(m.team_group || 'Team') + '</span></td><td class="tiny">' + esc(m.contact || '—') + '</td><td>' + (m.photo_url ? '<img src="' + attr(m.photo_url) + '" alt="" style="width:34px;height:34px;object-fit:cover;border-radius:50%">' : '<span class="tiny">—</span>') + '</td><td class="r"><div class="cell-actions"><button class="btn ghost" type="button" data-action="team-edit" data-id="' + m.id + '">Edit</button><button class="btn danger" type="button" data-action="team-delete" data-id="' + m.id + '" data-title="' + attr(m.name) + '">Delete</button></div></td></tr>').join('') + '</tbody></table></div>' : '<div class="card"><div class="empty"><b>No team members yet</b>Add coordinators and their roles.<button class="btn" type="button" data-action="team-new">Add a member</button></div></div>');
+  }
+  function sponsorForm(s) {
+    const x = s || {};
+    return '<form id="sponsorForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(x.id || '') + '"><div class="grid2">' +
+      field('Sponsor name', 'name', x.name, { required: true, span: 'span2' }) +
+      field('Tier', 'tier', x.tier, { placeholder: 'Title Sponsor, Powered by, Partner' }) +
+      field('Tier rank', 'tier_rank', x.tier_rank || 9, { type: 'number', hint: '1 = highest' }) +
+      field('Website', 'website_url', x.website_url, { span: 'span2', placeholder: 'https://…' }) +
+      mediaField('Logo', 'logo_url', x.logo_url, 'sponsorForm') +
+      field('Sort order', 'sort_order', x.sort_order || 0, { type: 'number' }) +
+      '</div>' + formActions(x.id ? 'Save changes' : 'Add sponsor') + '</form>';
+  }
+  function teamForm(m) {
+    const x = m || {};
+    return '<form id="teamForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(x.id || '') + '"><div class="grid2">' +
+      field('Name', 'name', x.name, { required: true }) +
+      field('Role', 'role', x.role, { placeholder: 'Overall Fest Coordinator' }) +
+      field('Group', 'team_group', x.team_group, { placeholder: 'Core team, Technical, Cultural…' }) +
+      field('Contact', 'contact', x.contact, { placeholder: 'Phone or email' }) +
+      mediaField('Photo', 'photo_url', x.photo_url, 'teamForm') +
+      field('Sort order', 'sort_order', x.sort_order || 0, { type: 'number' }) +
+      '</div>' + formActions(x.id ? 'Save changes' : 'Add member') + '</form>';
+  }
+
+  /* ============================== settings ============================== */
+  async function renderSettings() {
+    const s = await api('/api/admin/settings');
+    state.settings = s;
+    const webhook = location.origin + '/api/webhooks/google-form?token=' + (s.webhook_token || '');
+    view.innerHTML = '<div class="settings-grid"><div class="stack">' +
+      '<form id="settingsForm"><section class="card"><div class="card-h"><div><h2>Fest identity</h2><p>The words that brand the whole site</p></div></div><div class="card-b"><div class="grid2">' +
+        field('Short name', 'short_name', s.short_name, { hint: 'Used in navigation and page titles' }) +
+        field('Edition', 'edition', s.edition, { placeholder: '3.AI' }) +
+        field('Title lines', 'title_lines', (s.title_lines || []).join('\n'), { span: 'span2', hint: 'One per line, e.g. DAKSHAM / 3.AI — shown in the hero' }) +
+        field('Tagline', 'tagline', s.tagline, { span: 'span2' }) +
+        textarea('Introduction', 'intro', s.intro, { rows: 6, span: 'span2' }) +
+        field('Core message', 'core_message', s.core_message, { span: 'span2', placeholder: 'Don’t just present an idea. Make it, sell it, defend it.' }) +
+        field('College name', 'college_name', s.college_name) +
+        field('Organising body', 'org_name', s.org_name) +
+      '</div></div></section>' +
+      '<section class="card"><div class="card-h"><div><h2>Dates &amp; place</h2><p>Drives the countdown, day tabs and “today” states</p></div></div><div class="card-b"><div class="grid2">' +
+        field('Fest starts', 'start_date', toLocalInput(s.start_date), { type: 'datetime-local', required: true }) +
+        field('Fest ends', 'end_date', toLocalInput(s.end_date), { type: 'datetime-local', required: true }) +
+        field('Venue', 'venue', s.venue) +
+        field('Entry note', 'entry_note', s.entry_note, { placeholder: 'Open to all colleges' }) +
+        field('Poster stamp', 'poster_stamp', s.poster_stamp, { placeholder: 'Five challenges' }) +
+        field('Prize pool', 'prize_pool', s.prize_pool, { placeholder: '₹50,000' }) +
+      '</div></div></section>' +
+      '<section class="card"><div class="card-h"><div><h2>Registration</h2><p>Google Form, entry fee and event selection rules</p></div></div><div class="card-b"><div class="grid2">' +
+        field('Google Form URL', 'google_form_url', s.google_form_url, { span: 'span2', placeholder: 'https://docs.google.com/forms/d/e/…/viewform', hint: 'The public Register button, event Register buttons and registration page use this link.' }) +
+        field('Entry fee', 'registration_fee', s.registration_fee, { placeholder: '₹250', hint: 'Shown on the homepage, event pages and registration page. Change it any time.' }) +
+        field('Minimum events', 'min_events_per_student', s.min_events_per_student, { type: 'number', min: 1 }) +
+        field('Maximum events', 'max_events_per_student', s.max_events_per_student, { type: 'number', min: 1 }) +
+        '<div class="span2">' + checkField('Registration open', 'registration_open', s.registration_open === undefined ? true : (s.registration_open === '1' || s.registration_open === 1 || s.registration_open === true), 'Turn off to close the portal confirmation step.') + '</div>' +
+        '<div class="span2">' + checkField('Require a Google Form record before confirming a pass', 'require_form_record', s.require_form_record === '1' || s.require_form_record === 1 || s.require_form_record === true, 'When on, students can only confirm after their form response has been imported or received by webhook.') + '</div>' +
+        textarea('Registration instructions', 'registration_instructions', s.registration_instructions, { rows: 4, span: 'span2' }) +
+      '</div></div></section>' +
+      '<section class="card"><div class="card-h"><div><h2>Contact &amp; content</h2><p>About page, footer and homepage details</p></div></div><div class="card-b"><div class="grid2">' +
+        field('Contact email', 'contact_email', s.contact_email, { type: 'email' }) +
+        field('Contact phone', 'contact_phone', s.contact_phone) +
+        field('Address', 'contact_address', s.contact_address, { span: 'span2' }) +
+        field('Map link', 'map_url', s.map_url, { span: 'span2', placeholder: 'https://maps.google.com/…' }) +
+        textarea('Marquee', 'marquee', (s.marquee || []).join('\n'), { rows: 4, span: 'span2', hint: 'One scrolling strip item per line' }) +
+        textarea('FAQ', 'faq', (s.faq || []).map(f => f.q + ' | ' + f.a).join('\n'), { rows: 6, span: 'span2', hint: 'One per line as: Question | Answer' }) +
+        textarea('Social links', 'socials', (s.socials || []).map(x => (x.label || x.name || 'Link') + ' | ' + (x.url || '')).join('\n'), { rows: 3, span: 'span2', hint: 'One per line as: Instagram | https://…' }) +
+        textarea('About panels (JSON)', 'about_panels', JSON.stringify(s.about_panels || [], null, 2), { rows: 9, span: 'span2', hint: 'Advanced: array of {label, glyph, title/text/quote}.' }) +
+      '</div><div class="form-actions"><button class="btn" type="submit">Save all settings</button></div></div></section></form>' +
+      '</div><aside class="settings-side">' +
+      '<section class="card"><div class="card-h"><div><h2>Admin password</h2><p>Change the default login</p></div></div><div class="card-b"><form id="passwordForm"><div class="stack" style="gap:11px">' +
+        field('Current password', 'current_password', '', { type: 'password', required: true }) +
+        field('New password', 'new_password', '', { type: 'password', required: true, hint: 'At least 6 characters' }) +
+        field('Confirm new password', 'confirm_password', '', { type: 'password', required: true }) +
+        '<button class="btn block" type="submit">Update password</button></div></form></div></section>' +
+      '<section class="card"><div class="card-h"><div><h2>Google Form webhook</h2><p>Optional instant imports</p></div></div><div class="card-b"><p class="help">Point your Apps Script or automation at this endpoint. Rotate the token if it leaks.</p><div class="token-box" style="margin-top:9px"><code>' + esc(webhook) + '</code></div><div class="row" style="margin-top:9px"><button class="btn ghost sm" type="button" data-action="copy-text" data-text="' + attr(webhook) + '">Copy URL</button><button class="btn ghost sm" type="button" data-action="rotate-webhook">Rotate token</button></div></div></section>' +
+      '<section class="card"><div class="card-h"><div><h2>Quick links</h2><p>See your changes</p></div></div><div class="card-b"><div class="stack" style="gap:8px">' +
+        '<a class="btn ghost block" href="' + attr(publicBase()) + '" target="_blank" rel="noopener noreferrer">Public homepage ↗</a>' +
+        '<a class="btn ghost block" href="' + attr(publicBase()) + '/register.html" target="_blank" rel="noopener noreferrer">Registration page ↗</a>' +
+        '<a class="btn ghost block" href="' + attr(publicBase()) + '/schedule.html" target="_blank" rel="noopener noreferrer">Fest schedule ↗</a>' +
+      '</div></div></section>' +
+      '</aside></div>';
+  }
+  async function saveSettings(form) {
+    const titleLines = lines(fv(form, 'title_lines'));
+    const faq = lines(fv(form, 'faq')).map(line => {
+      const i = line.indexOf('|');
+      return i === -1 ? { q: line, a: '' } : { q: line.slice(0, i).trim(), a: line.slice(i + 1).trim() };
+    }).filter(x => x.q);
+    const socials = lines(fv(form, 'socials')).map(line => {
+      const i = line.indexOf('|');
+      return i === -1 ? { label: line, url: '' } : { label: line.slice(0, i).trim(), url: line.slice(i + 1).trim() };
+    }).filter(x => x.url);
+    let aboutPanels;
+    try { aboutPanels = parseJson(fv(form, 'about_panels'), 'About panels'); } catch (err) { throw err; }
+    const body = {
+      short_name: fv(form, 'short_name'), edition: fv(form, 'edition'),
+      title_lines: titleLines.length ? titleLines : [fv(form, 'short_name') || 'Fest', ''],
+      tagline: fv(form, 'tagline'), intro: fv(form, 'intro'), core_message: fv(form, 'core_message'),
+      college_name: fv(form, 'college_name'), org_name: fv(form, 'org_name'),
+      start_date: fv(form, 'start_date'), end_date: fv(form, 'end_date'), venue: fv(form, 'venue'),
+      entry_note: fv(form, 'entry_note'), poster_stamp: fv(form, 'poster_stamp'), prize_pool: fv(form, 'prize_pool'),
+      google_form_url: fv(form, 'google_form_url'), registration_fee: fv(form, 'registration_fee'),
+      min_events_per_student: fv(form, 'min_events_per_student'), max_events_per_student: fv(form, 'max_events_per_student'),
+      registration_open: fc(form, 'registration_open') ? '1' : '0',
+      require_form_record: fc(form, 'require_form_record') ? '1' : '0',
+      registration_instructions: fv(form, 'registration_instructions'),
+      contact_email: fv(form, 'contact_email'), contact_phone: fv(form, 'contact_phone'), contact_address: fv(form, 'contact_address'),
+      map_url: fv(form, 'map_url'), marquee: lines(fv(form, 'marquee')), faq, socials, about_panels: aboutPanels
+    };
+    await api('/api/admin/settings', { method: 'POST', body });
+    toast('Fest settings saved. The public site is updated.');
+  }
+
+  /* ============================== actions ============================== */
+  const ACTIONS = {
+    logout: () => signOut(false),
+    refresh: () => showTab(state.tab),
+    'close-modal': () => closeModal(),
+    'close-picker': () => closePicker(),
+    'download': btn => downloadFile(btn.dataset.path, btn.dataset.name).catch(err => toast(err.message, 'error')),
+    'copy-text': async btn => {
+      const text = btn.dataset.text || '';
+      try { await navigator.clipboard.writeText(text); toast('Copied to clipboard.'); }
+      catch (err) { toast('Could not copy. Select the text manually.', 'error'); }
+    },
+    'pick-media': btn => openPicker(btn.dataset.form, btn.dataset.name),
+    'pick-media-item': btn => applyPickedMedia(btn.dataset.url),
+    'event-new': () => openEvent(null),
+    'event-edit': btn => openEvent(btn.dataset.id),
+    'event-toggle': async btn => {
+      const ev = (state.events || []).find(e => Number(e.id) === Number(btn.dataset.id));
+      if (!ev) return;
+      await api('/api/admin/events/' + btn.dataset.id, { method: 'PUT', body: { is_published: btn.dataset.value === '1' } });
+      toast(btn.dataset.value === '1' ? 'Event published.' : 'Event hidden.'); renderEvents();
+    },
+    'event-delete': async btn => {
+      if (!confirm('Delete “' + btn.dataset.title + '”? This also removes it from student passes and the schedule.')) return;
+      await api('/api/admin/events/' + btn.dataset.id, { method: 'DELETE' });
+      toast('Event deleted.'); renderEvents();
+    },
+    'open-categories': () => openCategories(),
+    'category-add': async () => {
+      const name = $('#catNewName').value.trim();
+      if (!name) throw new Error('Give the category a name.');
+      await api('/api/admin/categories', { method: 'POST', body: { name, glyph: $('#catNewGlyph').value.trim(), sort_order: Number($('#catNewSort').value || 0) } });
+      toast('Category added.'); openCategories();
+    },
+    'category-save': async btn => {
+      const row = btn.closest('.cat-row');
+      await api('/api/admin/categories/' + btn.dataset.id, { method: 'PUT', body: { name: row.querySelector('[data-cat-name]').value.trim(), glyph: row.querySelector('[data-cat-glyph]').value.trim(), sort_order: Number(row.querySelector('[data-cat-sort]').value || 0) } });
+      toast('Category updated.');
+    },
+    'category-delete': async btn => {
+      if (!confirm('Delete category “' + btn.dataset.title + '”?')) return;
+      await api('/api/admin/categories/' + btn.dataset.id, { method: 'DELETE' });
+      toast('Category deleted.'); openCategories();
+    },
+    'stall-new': () => openStall(null),
+    'stall-edit': btn => openStall(btn.dataset.id),
+    'stall-toggle': async btn => {
+      await api('/api/admin/stalls/' + btn.dataset.id, { method: 'PUT', body: { is_published: btn.dataset.value === '1' } });
+      toast(btn.dataset.value === '1' ? 'Stall published.' : 'Stall hidden.'); renderStalls();
+    },
+    'stall-delete': async btn => {
+      if (!confirm('Delete “' + btn.dataset.title + '” from the stall directory?')) return;
+      await api('/api/admin/stalls/' + btn.dataset.id, { method: 'DELETE' }); toast('Stall deleted.'); renderStalls();
+    },
+    'stall-app-new': async () => {
+      const stalls = state.stalls || await api('/api/admin/stalls');
+      openModal('New stall application', 'Add a stall holder manually.', stallAppForm(stalls));
+    },
+    'stall-app-delete': async btn => {
+      if (!confirm('Delete this stall application?')) return;
+      await api('/api/admin/stall-registrations/' + btn.dataset.id, { method: 'DELETE' }); toast('Application deleted.'); renderStalls();
+    },
+    'import-stalls': () => openImportStalls(),
+    'ann-new': () => openAnn(null),
+    'ann-edit': btn => openAnn(btn.dataset.id),
+    'ann-toggle': async btn => {
+      await api('/api/admin/announcements/' + btn.dataset.id, { method: 'PUT', body: { is_active: btn.dataset.value === '1' } });
+      toast(btn.dataset.value === '1' ? 'Announcement activated.' : 'Announcement hidden.'); renderAnnouncements();
+    },
+    'ann-delete': async btn => {
+      if (!confirm('Delete announcement “' + btn.dataset.title + '”?')) return;
+      await api('/api/admin/announcements/' + btn.dataset.id, { method: 'DELETE' }); toast('Announcement deleted.'); renderAnnouncements();
+    },
+    'slot-new': () => openSlot(null),
+    'slot-edit': btn => openSlot(btn.dataset.id),
+    'slot-toggle': async btn => {
+      await api('/api/admin/schedule/' + btn.dataset.id, { method: 'PUT', body: { is_published: btn.dataset.value === '1' } });
+      toast(btn.dataset.value === '1' ? 'Activity published.' : 'Activity hidden.'); renderSchedule();
+    },
+    'slot-delete': async btn => {
+      if (!confirm('Delete “' + btn.dataset.title + '” from the schedule?')) return;
+      await api('/api/admin/schedule/' + btn.dataset.id, { method: 'DELETE' }); toast('Activity deleted.'); renderSchedule();
+    },
+    'reg-new': () => openReg(null),
+    'reg-edit': btn => openReg(btn.dataset.id),
+    'reg-delete': async btn => {
+      if (!confirm('Delete the pass for “' + btn.dataset.title + '”? Their event selections will also be removed.')) return;
+      await api('/api/admin/registrations/' + btn.dataset.id, { method: 'DELETE' }); toast('Student pass deleted.'); renderRegistrations();
+    },
+    'import-form': () => openImportForm(),
+    'rotate-webhook': async () => {
+      if (!confirm('Generate a new webhook token? Existing automations will stop working until updated.')) return;
+      const result = await api('/api/admin/webhook-token', { method: 'POST' });
+      toast('New webhook token generated.');
+      const url = location.origin + '/api/webhooks/google-form?token=' + result.webhook_token;
+      const boxes = $$('.token-box code'); boxes.forEach(b => { if (b.textContent.includes('/api/webhooks/google-form')) b.textContent = url; });
+      const copy = $('[data-action="copy-text"][data-text*="/api/webhooks/google-form"]');
+      if (copy) copy.dataset.text = url;
+      if (state.settings) state.settings.webhook_token = result.webhook_token;
+    },
+    'media-delete': async btn => {
+      if (!confirm('Delete this image? Any content using its URL will show a broken image.')) return;
+      await api('/api/admin/media/' + btn.dataset.id, { method: 'DELETE' }); toast('Image deleted.'); renderMedia();
+    },
+    'sponsor-new': () => openModal('New sponsor', 'Add a partner to the sponsor wall.', sponsorForm(null)),
+    'sponsor-edit': btn => openModal('Edit sponsor', '', sponsorForm((state.sponsors || []).find(s => Number(s.id) === Number(btn.dataset.id)))),
+    'sponsor-delete': async btn => {
+      if (!confirm('Delete sponsor “' + btn.dataset.title + '”?')) return;
+      await api('/api/admin/sponsors/' + btn.dataset.id, { method: 'DELETE' }); toast('Sponsor deleted.'); renderPartners();
+    },
+    'team-new': () => openModal('New team member', 'Add a coordinator to the About page.', teamForm(null)),
+    'team-edit': btn => openModal('Edit team member', '', teamForm((state.team || []).find(m => Number(m.id) === Number(btn.dataset.id)))),
+    'team-delete': async btn => {
+      if (!confirm('Delete “' + btn.dataset.title + '”?')) return;
+      await api('/api/admin/team/' + btn.dataset.id, { method: 'DELETE' }); toast('Team member deleted.'); renderPartners();
+    }
+  };
+
+  /* ============================== form submit router ============================== */
+  const FORMS = {
+    loginForm: async form => {
+      const username = fv(form, 'username'); const password = fv(form, 'password');
+      const result = await api('/api/admin/login', { method: 'POST', body: { username, password } });
+      localStorage.setItem(TOKEN_KEY, result.token);
+      toast('Welcome back.');
+      showApp();
+    },
+    eventForm: saveEvent,
+    stallForm: saveStall,
+    stallAppForm: async form => {
+      const body = {
+        stall_id: fv(form, 'stall_id') || null, team_name: fv(form, 'team_name'), full_name: fv(form, 'full_name'),
+        email: fv(form, 'email'), phone: fv(form, 'phone'), college: fv(form, 'college'), description: fv(form, 'description'),
+        payment_ref: fv(form, 'payment_ref'), payment_proof_url: fv(form, 'payment_proof_url'), status: fv(form, 'status')
+      };
+      await api('/api/admin/stall-registrations', { method: 'POST', body });
+      closeModal(); toast('Stall application added.'); renderStalls();
+    },
+    annForm: saveAnn,
+    slotForm: saveSlot,
+    regForm: saveReg,
+    importForm: saveImport,
+    stallImportForm: async form => {
+      const csv = fv(form, 'csv');
+      if (!csv) throw new Error('Upload a CSV first.');
+      const result = await api('/api/admin/import/stalls', { method: 'POST', body: { csv, verify: fc(form, 'verify') } });
+      closeModal(); toast('Imported ' + result.imported + ' stall application(s).'); renderStalls();
+    },
+    sponsorForm: async form => {
+      const id = fv(form, 'id');
+      const body = { name: fv(form, 'name'), tier: fv(form, 'tier'), tier_rank: Number(fv(form, 'tier_rank') || 9), website_url: fv(form, 'website_url'), logo_url: fv(form, 'logo_url'), sort_order: Number(fv(form, 'sort_order') || 0) };
+      if (!body.name) throw new Error('Sponsor name is required.');
+      await api(id ? '/api/admin/sponsors/' + id : '/api/admin/sponsors', { method: id ? 'PUT' : 'POST', body });
+      closeModal(); toast(id ? 'Sponsor updated.' : 'Sponsor added.'); renderPartners();
+    },
+    teamForm: async form => {
+      const id = fv(form, 'id');
+      const body = { name: fv(form, 'name'), role: fv(form, 'role'), team_group: fv(form, 'team_group'), contact: fv(form, 'contact'), photo_url: fv(form, 'photo_url'), sort_order: Number(fv(form, 'sort_order') || 0) };
+      if (!body.name) throw new Error('Name is required.');
+      await api(id ? '/api/admin/team/' + id : '/api/admin/team', { method: id ? 'PUT' : 'POST', body });
+      closeModal(); toast(id ? 'Team member updated.' : 'Team member added.'); renderPartners();
+    },
+    settingsForm: saveSettings,
+    passwordForm: async form => {
+      const current = fv(form, 'current_password');
+      const next = fv(form, 'new_password');
+      if (next !== fv(form, 'confirm_password')) throw new Error('The new passwords do not match.');
+      if (next.length < 6) throw new Error('Use at least 6 characters.');
+      await api('/api/admin/password', { method: 'POST', body: { current_password: current, new_password: next } });
+      form.reset(); toast('Password updated.');
+    }
+  };
+
+  /* ============================== render map ============================== */
+  const RENDER = {
+    dashboard: renderDashboard,
+    events: renderEvents,
+    stalls: renderStalls,
+    announcements: renderAnnouncements,
+    schedule: renderSchedule,
+    registrations: renderRegistrations,
+    media: renderMedia,
+    partners: renderPartners,
+    settings: renderSettings
+  };
+
+  /* ============================== global events ============================== */
+  document.addEventListener('click', async e => {
+    const tabBtn = e.target.closest('[data-tab]');
+    if (tabBtn) { e.preventDefault(); navigate(tabBtn.dataset.tab); return; }
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const fn = ACTIONS[btn.dataset.action];
+    if (!fn) return;
+    e.preventDefault();
+    try {
+      await fn(btn);
+    } catch (err) {
+      toast(err.message || 'Something went wrong.', 'error');
+    }
+  });
+
+  document.addEventListener('submit', async e => {
+    const form = e.target;
+    const fn = FORMS[form.getAttribute('id')];
+    if (!fn) return;
+    e.preventDefault();
+    const submit = form.querySelector('button[type="submit"]');
+    const label = submit ? submit.textContent : '';
+    if (submit) { submit.disabled = true; submit.textContent = 'Working…'; }
+    try {
+      await fn(form);
+    } catch (err) {
+      toast(err.message || 'Could not save.', 'error');
+    } finally {
+      if (submit) { submit.disabled = false; submit.textContent = label; }
+    }
+  });
+
+  document.addEventListener('input', e => {
+    if (!e.target.matches('[data-media-input]')) return;
+    const name = e.target.dataset.mediaInput;
+    const preview = Array.from(document.querySelectorAll('[data-preview-for]')).find(x => x.dataset.previewFor === name);
+    if (!preview) return;
+    const value = e.target.value.trim();
+    if (value) { preview.src = value; preview.hidden = false; }
+    else { preview.removeAttribute('src'); preview.hidden = true; }
+  });
+
+  document.addEventListener('change', async e => {
+    const t = e.target;
+    if (t.matches('[data-payment-status]')) {
+      try {
+        await api('/api/admin/registrations/' + t.dataset.paymentStatus, { method: 'PUT', body: { payment_status: t.value } });
+        toast('Payment status updated.');
+      } catch (err) { toast(err.message, 'error'); }
+    }
+    if (t.matches('[data-stall-status]')) {
+      try {
+        await api('/api/admin/stall-registrations/' + t.dataset.stallStatus, { method: 'PUT', body: { status: t.value } });
+        toast('Application status updated.');
+      } catch (err) { toast(err.message, 'error'); }
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { if ($('#pickerRoot').innerHTML) closePicker(); else if ($('#modalRoot').innerHTML) closeModal(); }
+  });
+
+  $('#menuBtn').addEventListener('click', () => $('#side').classList.toggle('open'));
+  document.addEventListener('click', e => {
+    if (window.innerWidth <= 860 && $('#side').classList.contains('open') && !e.target.closest('#side') && !e.target.closest('#menuBtn')) $('#side').classList.remove('open');
+  });
+
+  window.addEventListener('hashchange', () => showTab(location.hash.replace('#', '') || 'dashboard'));
+
+  boot();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AURA 2026 | National Techno-Cultural Fest</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans selection:bg-indigo-500 selection:text-white">
+
+  <!-- DYNAMIC ANNOUNCEMENT BANNER (Appears ONLY if active announcements exist) -->
+  <div id="announcementBanner" class="hidden bg-gradient-to-r from-amber-600 via-rose-600 to-indigo-600 px-4 py-2.5 text-white text-xs font-medium shadow-md">
+    <div class="max-w-7xl mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-2 overflow-hidden">
+        <span class="px-2 py-0.5 bg-black/30 rounded font-bold uppercase tracking-wider text-[10px]" id="bannerPriority">ALERT</span>
+        <span id="bannerText" class="truncate font-semibold"></span>
+      </div>
+      <button onclick="document.getElementById('announcementBanner').remove()" class="text-white/80 hover:text-white text-xs ml-4">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- NAVIGATION -->
+  <header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-md border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-pink-500 flex items-center justify-center font-black text-xl text-white shadow-lg shadow-indigo-500/20">
+          A
+        </div>
+        <span id="brandName" class="font-bold text-lg tracking-wider text-white">AURA 2026</span>
+      </div>
+
+      <nav class="hidden md:flex items-center gap-6 text-xs uppercase font-semibold tracking-wider text-slate-300">
+        <a href="#hero" class="hover:text-indigo-400 transition">Home</a>
+        <a href="#events" class="hover:text-indigo-400 transition">Events</a>
+        <a href="#stalls" class="hover:text-indigo-400 transition">Stalls</a>
+        <a href="#schedule" class="hover:text-indigo-400 transition">Schedule</a>
+        <a href="#sponsors" class="hover:text-indigo-400 transition">Sponsors</a>
+        <a href="#about" class="hover:text-indigo-400 transition">About</a>
+      </nav>
+
+      <div class="flex items-center gap-3">
+        <button onclick="openRegistrationModal()" class="px-4 py-2 bg-gradient-to-r from-indigo-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-600/30 transition">
+          <i class="fa-solid fa-ticket mr-1"></i> Register Fest Pass
+        </button>
+        <a href="/admin" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold border border-slate-700">
+          <i class="fa-solid fa-lock"></i> Admin
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- HERO SECTION (ALWAYS) -->
+  <section id="hero" class="relative py-20 lg:py-32 overflow-hidden border-b border-slate-800">
+    <div class="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(99,102,241,0.15),transparent_70%)] pointer-events-none"></div>
+    <div class="max-w-5xl mx-auto px-4 text-center relative z-10">
+      <span id="heroTagline" class="inline-block px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 mb-6">
+        Annual Techno-Cultural Fest
+      </span>
+      <h1 id="heroTitle" class="text-4xl sm:text-6xl font-black text-white tracking-tight mb-6 leading-tight">
+        Ignite The Extraordinary
+      </h1>
+      <p id="heroSubtitle" class="text-base sm:text-lg text-slate-400 max-w-2xl mx-auto mb-10 leading-relaxed">
+        Join over 5,000 students across 80+ universities for 3 days of code, robotics, concerts, and cultural battles.
+      </p>
+
+      <div class="flex flex-wrap justify-center gap-4">
+        <button onclick="openRegistrationModal()" class="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-bold text-sm shadow-xl shadow-indigo-600/30 transition transform hover:-translate-y-0.5">
+          <i class="fa-solid fa-rocket mr-2"></i> Register for Fest & Events
+        </button>
+        <button onclick="openStatusModal()" class="px-6 py-3.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-2xl font-bold text-sm transition">
+          <i class="fa-solid fa-id-badge mr-2"></i> Check Registration Status
+        </button>
+      </div>
+
+      <!-- DYNAMIC COUNTDOWN (Until fest starts) -->
+      <div id="countdownSection" class="mt-14 max-w-md mx-auto hidden">
+        <p class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-3">Fest Countdown</p>
+        <div class="grid grid-cols-4 gap-2 text-center">
+          <div class="p-3 bg-slate-900 border border-slate-800 rounded-xl">
+            <span id="cdDays" class="text-2xl font-black text-white">00</span>
+            <p class="text-[10px] uppercase font-semibold text-slate-500">Days</p>
+          </div>
+          <div class="p-3 bg-slate-900 border border-slate-800 rounded-xl">
+            <span id="cdHours" class="text-2xl font-black text-white">00</span>
+            <p class="text-[10px] uppercase font-semibold text-slate-500">Hours</p>
+          </div>
+          <div class="p-3 bg-slate-900 border border-slate-800 rounded-xl">
+            <span id="cdMins" class="text-2xl font-black text-white">00</span>
+            <p class="text-[10px] uppercase font-semibold text-slate-500">Mins</p>
+          </div>
+          <div class="p-3 bg-slate-900 border border-slate-800 rounded-xl">
+            <span id="cdSecs" class="text-2xl font-black text-indigo-400">00</span>
+            <p class="text-[10px] uppercase font-semibold text-slate-500">Secs</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- DYNAMIC NEXT ACTIVITY (During fest) -->
+      <div id="nextActivitySection" class="mt-14 max-w-lg mx-auto hidden p-4 bg-emerald-950/40 border border-emerald-500/30 rounded-2xl">
+        <div class="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider mb-1">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Live Now / Upcoming Activity
+        </div>
+        <h4 id="nextActivityTitle" class="text-lg font-bold text-white mt-1">Main Stage Performance</h4>
+        <p id="nextActivityVenue" class="text-xs text-slate-400 mt-0.5">Amphitheatre • Ongoing</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURED EVENTS SECTION (When published events exist) -->
+  <section id="events" class="py-20 border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col md:flex-row md:items-end justify-between mb-12">
+        <div>
+          <span class="text-xs uppercase font-bold tracking-widest text-indigo-400">Competitions & Stages</span>
+          <h2 class="text-3xl font-extrabold text-white mt-1">Featured Fest Events</h2>
+        </div>
+        <div class="flex gap-2 mt-4 md:mt-0">
+          <button onclick="filterEvents('all')" class="ev-filter-btn px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-semibold">All</button>
+          <button onclick="filterEvents('Technical')" class="ev-filter-btn px-3 py-1.5 bg-slate-800 text-slate-400 rounded-lg text-xs font-semibold">Technical</button>
+          <button onclick="filterEvents('Cultural')" class="ev-filter-btn px-3 py-1.5 bg-slate-800 text-slate-400 rounded-lg text-xs font-semibold">Cultural</button>
+        </div>
+      </div>
+
+      <div id="eventsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <!-- Populated via API -->
+      </div>
+    </div>
+  </section>
+
+  <!-- STALLS PREVIEW (When published stalls exist) -->
+  <section id="stalls" class="py-20 border-b border-slate-800 bg-slate-900/40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-2xl mx-auto mb-12">
+        <span class="text-xs uppercase font-bold tracking-widest text-pink-400">Campus Marketplace</span>
+        <h2 class="text-3xl font-extrabold text-white mt-1">Food Stalls & Interactive Booths</h2>
+        <p class="text-xs text-slate-400 mt-2">Explore mouthwatering bites, VR gaming, live merchandise, and student club showcases.</p>
+      </div>
+
+      <div id="stallsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <!-- Populated via API -->
+      </div>
+    </div>
+  </section>
+
+  <!-- FEST SCHEDULE (When schedule exists) -->
+  <section id="schedule" class="py-20 border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-2xl mx-auto mb-10">
+        <span class="text-xs uppercase font-bold tracking-widest text-indigo-400">3 Days of Excitement</span>
+        <h2 class="text-3xl font-extrabold text-white mt-1">Official Timetable</h2>
+      </div>
+
+      <div class="flex justify-center gap-3 mb-10">
+        <button onclick="displaySchedule('Day 1')" class="sched-pill px-6 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold" data-sched="Day 1">Day 1</button>
+        <button onclick="displaySchedule('Day 2')" class="sched-pill px-6 py-2.5 bg-slate-800 text-slate-400 rounded-xl text-xs font-bold" data-sched="Day 2">Day 2</button>
+        <button onclick="displaySchedule('Day 3')" class="sched-pill px-6 py-2.5 bg-slate-800 text-slate-400 rounded-xl text-xs font-bold" data-sched="Day 3">Day 3</button>
+      </div>
+
+      <div id="scheduleTimeline" class="max-w-3xl mx-auto space-y-4">
+        <!-- Populated via API -->
+      </div>
+    </div>
+  </section>
+
+  <!-- SPONSORS SECTION (When configured) -->
+  <section id="sponsors" class="py-16 border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 text-center">
+      <p class="text-xs uppercase font-bold tracking-widest text-slate-500 mb-8">Proudly Supported By</p>
+      <div id="sponsorsList" class="flex flex-wrap items-center justify-center gap-8 opacity-80 hover:opacity-100 transition">
+        <!-- Populated via API -->
+      </div>
+    </div>
+  </section>
+
+  <!-- ABOUT & CONTACT SECTION -->
+  <section id="about" class="py-20 border-b border-slate-800">
+    <div class="max-w-5xl mx-auto px-4 text-center">
+      <span class="text-xs uppercase font-bold tracking-widest text-indigo-400">About AURA</span>
+      <h2 class="text-3xl font-extrabold text-white mt-1 mb-6">Our Legacy & Vision</h2>
+      <p id="aboutDescription" class="text-sm text-slate-400 leading-relaxed max-w-3xl mx-auto mb-10"></p>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
+        <div class="p-5 bg-slate-900 border border-slate-800 rounded-2xl">
+          <i class="fa-solid fa-location-dot text-indigo-400 text-xl mb-3"></i>
+          <h4 class="font-bold text-white text-sm">Venue Location</h4>
+          <p id="aboutVenue" class="text-xs text-slate-400 mt-1">Main University Campus Arena</p>
+        </div>
+        <div class="p-5 bg-slate-900 border border-slate-800 rounded-2xl">
+          <i class="fa-solid fa-envelope text-pink-400 text-xl mb-3"></i>
+          <h4 class="font-bold text-white text-sm">Contact Support</h4>
+          <p id="aboutEmail" class="text-xs text-slate-400 mt-1">fest@aura.edu</p>
+        </div>
+        <div class="p-5 bg-slate-900 border border-slate-800 rounded-2xl">
+          <i class="fa-solid fa-phone text-emerald-400 text-xl mb-3"></i>
+          <h4 class="font-bold text-white text-sm">Helpdesk Helpline</h4>
+          <p id="aboutPhone" class="text-xs text-slate-400 mt-1">+91 98765 43210</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FOOTER (ALWAYS) -->
+  <footer class="py-10 text-center text-xs text-slate-500">
+    <p>© 2026 AURA Fest Portal. Powered by Autonomous Dynamic Backend.</p>
+  </footer>
+
+  <!-- ============================================================ -->
+  <!-- MODAL: FEST ENTRY TICKET / REGISTRATION                      -->
+  <!-- Single entry fee → pick 3–5 events → get your pass          -->
+  <!-- ============================================================ -->
+  <div id="registrationModal" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-3 overflow-y-auto">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl relative my-6 overflow-hidden">
+
+      <!-- Registration header -->
+      <div class="bg-gradient-to-r from-indigo-700 via-purple-700 to-pink-700 px-6 pt-6 pb-4">
+        <button onclick="closeRegistrationModal()" class="absolute top-4 right-4 text-white/60 hover:text-white bg-white/10 rounded-full w-7 h-7 flex items-center justify-center">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center text-2xl">📋</div>
+          <div>
+            <div class="text-white/70 text-[10px] font-bold uppercase tracking-widest">DAKSHAM 3.AI — Official</div>
+            <div class="text-white text-lg font-black leading-tight">Student Registration</div>
+          </div>
+          <div class="ml-auto text-right">
+            <div class="text-white/60 text-[9px] uppercase tracking-wider">Registration Fee</div>
+            <div id="modalFeeBadge" class="text-white text-xl font-black">₹250</div>
+            <div class="text-emerald-300 text-[9px] font-bold">ALL EVENTS INCLUDED</div>
+          </div>
+        </div>
+
+        <!-- What registration covers -->
+        <div class="mt-3 flex gap-2 flex-wrap">
+          <span class="px-2 py-0.5 bg-white/15 text-white text-[10px] rounded-full font-semibold">✓ Fest Access</span>
+          <span class="px-2 py-0.5 bg-white/15 text-white text-[10px] rounded-full font-semibold">✓ 3–5 Events Included</span>
+          <span class="px-2 py-0.5 bg-white/15 text-white text-[10px] rounded-full font-semibold">✓ No Per-Event Fee</span>
+          <span class="px-2 py-0.5 bg-white/15 text-white text-[10px] rounded-full font-semibold">✓ Digital Pass ID</span>
+        </div>
+      </div>
+
+      <!-- Divider -->
+      <div class="flex items-center gap-1 px-4 -my-0.5 relative z-10">
+        <div class="w-4 h-4 rounded-full bg-slate-950 -ml-6 shrink-0"></div>
+        <div class="flex-1 border-t-2 border-dashed border-slate-700"></div>
+        <div class="w-4 h-4 rounded-full bg-slate-950 -mr-6 shrink-0"></div>
+      </div>
+
+      <div class="px-6 pb-6 pt-4 space-y-4">
+
+        <!-- Success Banner -->
+        <div class="hidden p-4 bg-emerald-950/80 border border-emerald-500/50 rounded-xl text-xs text-emerald-200 space-y-1.5" id="regSuccessBanner">
+          <p class="font-black text-sm flex items-center gap-2 text-emerald-300">✅ Registration Successful!</p>
+          <p id="regSuccessText" class="leading-relaxed"></p>
+        </div>
+
+        <!-- Step 1: Pay via Google Form -->
+        <div id="step1Box" class="p-3.5 bg-indigo-950/60 border border-indigo-500/40 rounded-xl">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2 text-indigo-300 font-bold text-[11px] uppercase tracking-wider">
+              <span class="w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] flex items-center justify-center font-black">1</span>
+              Pay Entry Fee via Google Form
+            </div>
+            <span id="googleFormStatus" class="text-[10px] text-slate-400">Required first</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mb-2.5">Complete payment &amp; fill your details in the official Google Form. Then come back here for Step 2.</p>
+          <a id="btnOpenGoogleForm" href="#" target="_blank" onclick="markStep1Done()" class="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow transition">
+            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i> Open Registration Form
+          </a>
+        </div>
+
+        <!-- Step 2: Confirm & Choose Events -->
+        <form id="studentRegForm" onsubmit="handleRegistrationSubmit(event)" class="space-y-3">
+          <div class="flex items-center gap-2 text-slate-300 font-bold text-[11px] uppercase tracking-wider">
+            <span class="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] flex items-center justify-center font-black">2</span>
+            Fill Your Details &amp; Choose Events
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="col-span-2 sm:col-span-1">
+              <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Full Name *</label>
+              <input type="text" id="regFullName" required placeholder="Your full name" class="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs placeholder:text-slate-600 focus:border-indigo-500 outline-none">
+            </div>
+            <div class="col-span-2 sm:col-span-1">
+              <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Email Address *</label>
+              <input type="email" id="regEmail" required placeholder="student@email.com" class="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs placeholder:text-slate-600 focus:border-indigo-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Phone</label>
+              <input type="tel" id="regPhone" placeholder="+91 98765 43210" class="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs placeholder:text-slate-600 focus:border-indigo-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Student Type *</label>
+              <select id="regUniversityType" required class="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs focus:border-indigo-500 outline-none">
+                <option value="internal">Our University</option>
+                <option value="external">Other College</option>
+              </select>
+            </div>
+            <div class="col-span-2">
+              <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">University / College Name *</label>
+              <input type="text" id="regUniversityName" required placeholder="e.g. ABC University, Delhi" class="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs placeholder:text-slate-600 focus:border-indigo-500 outline-none">
+            </div>
+            <div class="col-span-2">
+              <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">UPI Transaction / Payment Ref No. *</label>
+              <input type="text" id="regPaymentRef" required placeholder="e.g. UPI-198273198" class="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs placeholder:text-slate-600 focus:border-indigo-500 outline-none">
+            </div>
+          </div>
+
+          <!-- Event Selector -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-[10px] font-semibold uppercase text-slate-500">Pick Your Events * <span class="text-slate-600 normal-case font-normal">(3 min · 5 max · all free with pass)</span></label>
+              <span id="selectedCount" class="text-xs font-black text-indigo-400">0 / 5</span>
+            </div>
+            <div id="eventsCheckboxList" class="max-h-44 overflow-y-auto rounded-xl border border-slate-700 bg-slate-800/60 p-2.5 space-y-1.5 text-xs">
+              <p class="text-slate-500 text-center py-3">Loading events…</p>
+            </div>
+          </div>
+
+          <button type="submit" id="btnSubmitRegistration" class="w-full py-3 bg-gradient-to-r from-emerald-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 text-white font-black text-sm rounded-xl shadow-lg transition flex items-center justify-center gap-2">
+            📋 Complete Registration &amp; Get Pass ID
+          </button>
+          <p class="text-center text-[10px] text-slate-600">Your pass will be generated instantly after submission.</p>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CHECK REGISTRATION STATUS -->
+  <div id="statusModal" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 shadow-2xl relative">
+      <button onclick="closeStatusModal()" class="absolute top-5 right-5 text-slate-400 hover:text-white">
+        <i class="fa-solid fa-xmark text-lg"></i>
+      </button>
+
+      <h3 class="text-lg font-bold text-white mb-1">Check Registration Status</h3>
+      <p class="text-xs text-slate-400 mb-4">Enter your registered Student ID to verify your pass and events.</p>
+
+      <div class="flex gap-2 mb-4">
+        <input type="text" id="searchStudentId" placeholder="e.g. AURA26-001" class="flex-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs">
+        <button onclick="checkStatus()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl">
+          Search
+        </button>
+      </div>
+
+      <div id="statusResult" class="hidden p-4 bg-slate-800 rounded-xl border border-slate-700 text-xs space-y-2">
+        <!-- Result populated here -->
+      </div>
+    </div>
+  </div>
+
+  <!-- CLIENT SCRIPTS -->
+  <script>
+    let allScheduleData = {};
+    let allEvents = [];
+
+    async function initPage() {
+      try {
+        const homeRes = await fetch('/api/homepage');
+        const homeData = await homeRes.json();
+        const sec = homeData.sections;
+
+        // 1. Hero
+        document.getElementById('heroTitle').textContent = sec.hero.title;
+        document.getElementById('heroSubtitle').textContent = sec.hero.subtitle;
+        document.getElementById('heroTagline').textContent = sec.hero.tagline;
+        document.getElementById('brandName').textContent = sec.hero.fest_name;
+
+        // 2. Announcement Banner
+        if (sec.announcement_banner && sec.announcement_banner.enabled) {
+          const topA = sec.announcement_banner.items[0];
+          document.getElementById('bannerText').textContent = `${topA.title} — ${topA.content}`;
+          document.getElementById('bannerPriority').textContent = topA.priority.toUpperCase();
+          document.getElementById('announcementBanner').classList.remove('hidden');
+        }
+
+        // 3. Countdown
+        if (sec.countdown && sec.countdown.enabled) {
+          document.getElementById('countdownSection').classList.remove('hidden');
+          const t = sec.countdown.time_left;
+          document.getElementById('cdDays').textContent = String(t.days).padStart(2, '0');
+          document.getElementById('cdHours').textContent = String(t.hours).padStart(2, '0');
+          document.getElementById('cdMins').textContent = String(t.minutes).padStart(2, '0');
+          document.getElementById('cdSecs').textContent = String(t.seconds).padStart(2, '0');
+        }
+
+        // 4. Next Activity
+        if (sec.next_activity && sec.next_activity.enabled) {
+          document.getElementById('nextActivitySection').classList.remove('hidden');
+          const act = sec.next_activity.activity;
+          document.getElementById('nextActivityTitle').textContent = act.title;
+          document.getElementById('nextActivityVenue').textContent = `${act.venue} • ${act.status}`;
+        }
+
+        // 5. Featured Events
+        loadEvents();
+
+        // 6. Stalls
+        loadStalls();
+
+        // 7. Schedule
+        loadSchedule();
+
+        // 8. Sponsors
+        if (sec.sponsors && sec.sponsors.enabled) {
+          const sList = document.getElementById('sponsorsList');
+          sList.innerHTML = sec.sponsors.items.map(sp => `
+            <div class="px-5 py-3 bg-slate-900 border border-slate-800 rounded-xl text-center">
+              <span class="block text-white font-bold text-xs">${sp.name}</span>
+              <span class="text-[10px] text-indigo-400">${sp.tier}</span>
+            </div>
+          `).join('');
+        }
+
+        // 9. About
+        const aboutRes = await fetch('/api/about');
+        const about = await aboutRes.json();
+        document.getElementById('aboutDescription').textContent = about.about_text;
+        document.getElementById('aboutVenue').textContent = about.contact_address || 'University Arena';
+        document.getElementById('aboutEmail').textContent = about.contact_email;
+        document.getElementById('aboutPhone').textContent = about.contact_phone;
+
+        // Registration Config
+        const regConfigRes = await fetch('/api/registration/config');
+        const regConfig = await regConfigRes.json();
+        document.getElementById('btnOpenGoogleForm').href = regConfig.google_form_url;
+        document.getElementById('modalFeeBadge').textContent = regConfig.registration_fee;
+
+        allEvents = regConfig.available_events || [];
+        populateEventsCheckboxes();
+
+      } catch (err) {
+        console.error('Init error:', err);
+      }
+    }
+
+    async function loadEvents(category = 'all') {
+      const res = await fetch('/api/events');
+      const events = await res.json();
+      const filtered = category === 'all' ? events : events.filter(e => e.category === category);
+      const grid = document.getElementById('eventsGrid');
+
+      grid.innerHTML = filtered.map(e => `
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden hover:border-indigo-500/50 transition">
+          <div class="h-44 bg-slate-800 overflow-hidden relative">
+            <img src="${e.image_url || 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=600&h=400&fit=crop'}" class="w-full h-full object-cover">
+            <span class="absolute top-3 left-3 px-2.5 py-1 bg-black/70 backdrop-blur-md rounded-lg text-[10px] font-bold text-white uppercase tracking-wider">${e.category}</span>
+            ${e.is_featured ? '<span class="absolute top-3 right-3 px-2 py-0.5 bg-amber-500 text-slate-950 font-black rounded text-[10px] uppercase">Featured</span>' : ''}
+          </div>
+          <div class="p-5">
+            <h3 class="font-bold text-white text-base mb-1">${e.title}</h3>
+            <p class="text-xs text-slate-400 line-clamp-2 mb-4">${e.short_description}</p>
+            <div class="flex items-center justify-between pt-3 border-t border-slate-800 text-[11px]">
+              <span class="text-indigo-400"><i class="fa-solid fa-location-dot mr-1"></i>${e.venue}</span>
+              <span class="text-emerald-400 font-mono font-bold">${e.prize_pool || 'Prizes'}</span>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function filterEvents(cat) {
+      document.querySelectorAll('.ev-filter-btn').forEach(b => {
+        b.classList.remove('bg-indigo-600', 'text-white');
+        b.classList.add('bg-slate-800', 'text-slate-400');
+      });
+      event.target.classList.add('bg-indigo-600', 'text-white');
+      event.target.classList.remove('bg-slate-800', 'text-slate-400');
+      loadEvents(cat);
+    }
+
+    async function loadStalls() {
+      const res = await fetch('/api/stalls');
+      const stalls = await res.json();
+      const grid = document.getElementById('stallsGrid');
+      grid.innerHTML = stalls.map(s => `
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 hover:border-pink-500/50 transition">
+          <div class="flex justify-between items-center mb-2">
+            <span class="font-mono text-pink-400 font-bold text-xs">${s.stall_number}</span>
+            <span class="text-[10px] px-2 py-0.5 bg-slate-800 rounded text-slate-400">${s.category}</span>
+          </div>
+          <h4 class="font-bold text-white text-sm mb-1">${s.name}</h4>
+          <p class="text-[11px] text-slate-400 mb-3">${s.description}</p>
+          <p class="text-[10px] text-indigo-400"><i class="fa-solid fa-map-pin mr-1"></i>${s.location}</p>
+        </div>
+      `).join('');
+    }
+
+    async function loadSchedule() {
+      const res = await fetch('/api/schedule');
+      const raw = await res.json();
+      // API returns a flat array; convert to { 'Day 1': [...], 'Day 2': [...] }
+      if (Array.isArray(raw)) {
+        allScheduleData = {};
+        for (const item of raw) {
+          const d = item.day || 'Day 1';
+          if (!allScheduleData[d]) allScheduleData[d] = [];
+          allScheduleData[d].push(item);
+        }
+      } else {
+        allScheduleData = raw;
+      }
+      displaySchedule('Day 1');
+    }
+
+    function displaySchedule(day) {
+      document.querySelectorAll('.sched-pill').forEach(b => {
+        if (b.getAttribute('data-sched') === day) {
+          b.classList.add('bg-indigo-600', 'text-white');
+          b.classList.remove('bg-slate-800', 'text-slate-400');
+        } else {
+          b.classList.remove('bg-indigo-600', 'text-white');
+          b.classList.add('bg-slate-800', 'text-slate-400');
+        }
+      });
+
+      const list = allScheduleData[day] || [];
+      const cont = document.getElementById('scheduleTimeline');
+      cont.innerHTML = list.map(item => `
+        <div class="p-4 bg-slate-900 border border-slate-800 rounded-xl flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-mono text-indigo-400 font-semibold">${item.start_time} - ${item.end_time || ''}</span>
+            <h4 class="font-bold text-white text-sm mt-0.5">${item.title}</h4>
+            <p class="text-[11px] text-slate-400">${item.venue} • ${item.category}</p>
+          </div>
+          <span class="px-2.5 py-1 rounded text-[10px] font-semibold ${
+            item.status === 'ongoing' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
+          }">
+            ${item.status}
+          </span>
+        </div>
+      `).join('');
+    }
+
+    function populateEventsCheckboxes() {
+      const list = document.getElementById('eventsCheckboxList');
+      const techEvents = allEvents.filter(e => e.category === 'Technical');
+      const culturalEvents = allEvents.filter(e => e.category === 'Cultural');
+      const otherEvents = allEvents.filter(e => e.category !== 'Technical' && e.category !== 'Cultural');
+
+      let html = '';
+
+      if (techEvents.length > 0) {
+        html += `
+          <div class="mb-3">
+            <div class="flex items-center gap-2 text-indigo-400 font-bold text-[11px] uppercase tracking-wider mb-1.5 pb-1 border-b border-slate-700/60">
+              <i class="fa-solid fa-microchip"></i> 💻 Technical Events (Pre-Listed)
+            </div>
+            <div class="space-y-1.5">
+              ${techEvents.map(e => `
+                <label class="flex items-center gap-2.5 p-2 bg-slate-900/90 hover:bg-indigo-950/40 border border-slate-700/60 rounded-xl cursor-pointer transition">
+                  <input type="checkbox" value="${e.id}" onchange="updateSelectedCount()" class="event-cb w-4 h-4 rounded text-indigo-600 bg-slate-800 border-slate-600 focus:ring-0">
+                  <div class="flex-1">
+                    <span class="text-white font-medium text-xs block">${e.title}</span>
+                    <span class="text-[10px] text-slate-400"><i class="fa-solid fa-location-dot mr-1"></i>${e.venue} • ${e.date_time}</span>
+                  </div>
+                  <span class="text-[10px] px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-semibold">${e.prize_pool || 'Prize'}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      if (culturalEvents.length > 0) {
+        html += `
+          <div class="mb-3">
+            <div class="flex items-center gap-2 text-pink-400 font-bold text-[11px] uppercase tracking-wider mb-1.5 pb-1 border-b border-slate-700/60">
+              <i class="fa-solid fa-masks-theater"></i> 🎭 Cultural Events (Pre-Listed)
+            </div>
+            <div class="space-y-1.5">
+              ${culturalEvents.map(e => `
+                <label class="flex items-center gap-2.5 p-2 bg-slate-900/90 hover:bg-pink-950/40 border border-slate-700/60 rounded-xl cursor-pointer transition">
+                  <input type="checkbox" value="${e.id}" onchange="updateSelectedCount()" class="event-cb w-4 h-4 rounded text-pink-600 bg-slate-800 border-slate-600 focus:ring-0">
+                  <div class="flex-1">
+                    <span class="text-white font-medium text-xs block">${e.title}</span>
+                    <span class="text-[10px] text-slate-400"><i class="fa-solid fa-location-dot mr-1"></i>${e.venue} • ${e.date_time}</span>
+                  </div>
+                  <span class="text-[10px] px-2 py-0.5 rounded bg-pink-500/20 text-pink-300 font-semibold">${e.prize_pool || 'Prize'}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      if (otherEvents.length > 0) {
+        html += `
+          <div class="mb-3">
+            <div class="flex items-center gap-2 text-amber-400 font-bold text-[11px] uppercase tracking-wider mb-1.5 pb-1 border-b border-slate-700/60">
+              <i class="fa-solid fa-star"></i> Literary & Other Events
+            </div>
+            <div class="space-y-1.5">
+              ${otherEvents.map(e => `
+                <label class="flex items-center gap-2.5 p-2 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl cursor-pointer transition">
+                  <input type="checkbox" value="${e.id}" onchange="updateSelectedCount()" class="event-cb w-4 h-4 rounded text-amber-500 bg-slate-800 border-slate-600 focus:ring-0">
+                  <div class="flex-1">
+                    <span class="text-white font-medium text-xs block">${e.title}</span>
+                    <span class="text-[10px] text-slate-400">${e.venue}</span>
+                  </div>
+                  <span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">${e.category}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      list.innerHTML = html;
+    }
+
+    function updateSelectedCount() {
+      const checked = document.querySelectorAll('.event-cb:checked');
+      const count = checked.length;
+      const counter = document.getElementById('selectedCount');
+      counter.textContent = `${count} / 5 Selected`;
+      if (count > 5) {
+        alert('You can choose a maximum of 5 events.');
+        event.target.checked = false;
+        updateSelectedCount();
+      } else if (count >= 3) {
+        counter.style.color = '#34d399'; // green - valid range
+      } else {
+        counter.style.color = ''; // reset
+      }
+    }
+
+    function openRegistrationModal() {
+      document.getElementById('registrationModal').classList.remove('hidden');
+    }
+
+    function closeRegistrationModal() {
+      document.getElementById('registrationModal').classList.add('hidden');
+    }
+
+    function markStep1Done() {
+      const status = document.getElementById('googleFormStatus');
+      if (status) {
+        status.textContent = '✓ Done — now fill Step 2';
+        status.className = 'text-[10px] text-emerald-400 font-bold';
+      }
+    }
+
+    function openStatusModal() {
+      document.getElementById('statusModal').classList.remove('hidden');
+    }
+
+    function closeStatusModal() {
+      document.getElementById('statusModal').classList.add('hidden');
+    }
+
+    async function handleRegistrationSubmit(e) {
+      e.preventDefault();
+      const selected = Array.from(document.querySelectorAll('.event-cb:checked')).map(cb => parseInt(cb.value, 10));
+
+      if (selected.length < 3) {
+        alert('Please select at least 3 events (minimum requirement). Your entry fee covers all selected events — no extra charge!');
+        return;
+      }
+      if (selected.length > 5) {
+        alert('You can select a maximum of 5 events.');
+        return;
+      }
+
+      const btn = document.getElementById('btnSubmitRegistration');
+      btn.disabled = true;
+      btn.textContent = 'Submitting...';
+
+      const payload = {
+        full_name: document.getElementById('regFullName').value.trim(),
+        email: document.getElementById('regEmail').value.trim(),
+        phone: document.getElementById('regPhone').value.trim(),
+        university_name: document.getElementById('regUniversityName').value.trim(),
+        university_type: document.getElementById('regUniversityType').value,
+        payment_ref: document.getElementById('regPaymentRef').value.trim() || 'ENTRY-FEE-PAID',
+        selected_event_ids: selected
+      };
+
+      try {
+        const res = await fetch('/api/registration/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok) {
+          const banner = document.getElementById('regSuccessBanner');
+          banner.classList.remove('hidden');
+          document.getElementById('regSuccessText').innerHTML = `
+            🎉 Welcome, <b>${data.student.full_name}</b>!<br>
+            Your Fest Pass ID: <b style="color:#34d399;font-size:1.1em">${data.student.student_id}</b><br>
+            Enrolled in <b>${data.student.enrolled_events.length} event(s)</b>: ${data.student.enrolled_events.map(ev => ev.title).join(', ')}<br>
+            <span style="color:#94a3b8;font-size:0.95em">Save your Pass ID — you'll need it at the entry gate.</span>
+          `;
+          document.getElementById('studentRegForm').reset();
+          updateSelectedCount();
+        } else {
+          alert(data.error || 'Registration failed. Please try again.');
+        }
+      } catch (err) {
+        alert('Server connection error. Please check your internet and try again.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Confirm Registration & Generate Pass';
+      }
+    }
+
+    async function checkStatus() {
+      const studentId = document.getElementById('searchStudentId').value.trim();
+      if (!studentId) return;
+
+      const res = await fetch(`/api/registration/status/${encodeURIComponent(studentId)}`);
+      const data = await res.json();
+      const div = document.getElementById('statusResult');
+      div.classList.remove('hidden');
+
+      if (data.registered) {
+        div.innerHTML = `
+          <div class="text-emerald-400 font-bold mb-1">✓ Registered Student</div>
+          <p class="text-white font-semibold">${data.student.full_name} (${data.student.student_id})</p>
+          <p class="text-slate-400 text-[11px]">${data.student.university_type === 'internal' ? 'University Student' : 'External College'} • Status: ${data.student.payment_status}</p>
+          <div class="mt-2 pt-2 border-t border-slate-700">
+            <span class="font-bold text-slate-300">Enrolled Events:</span>
+            <ul class="list-disc list-inside mt-1 text-indigo-300">
+              ${data.student.enrolled_events.map(e => `<li>${e.event_title}</li>`).join('')}
+            </ul>
+          </div>
+        `;
+      } else {
+        div.innerHTML = `<span class="text-rose-400 font-semibold">✗ No registration record found for "${studentId}"</span>`;
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', initPage);
+  </script>
+</body>
+</html>

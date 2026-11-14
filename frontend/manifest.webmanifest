@@ -1,0 +1,10 @@
+{
+  "name": "Daksham 3.AI",
+  "short_name": "Daksham",
+  "description": "Events, schedule, stalls and live updates for Daksham 3.AI.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F2E6D4",
+  "theme_color": "#F2E6D4"
+}

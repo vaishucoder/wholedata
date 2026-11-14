@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Register · Daksham 3.AI</title>
+  <meta name="description" content="Register for DAKSHAM 3.AI — pay one entry fee, then choose 3 to 5 events of your choice.">
+  <meta name="theme-color" content="#F2E6D4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%237A3328'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:ital,wght@0,300;0,400;0,500;0,600;1,300&family=Syncopate:wght@400;700&display=swap">
+  <link rel="stylesheet" href="assets/css/hyakki.css?v=6">
+  <style>
+    .reg-wrap{max-width:1040px;margin:0 auto;padding-bottom:8px}
+    .back-link{display:inline-flex;align-items:center;gap:8px;color:var(--soft);font:500 11px var(--body);letter-spacing:.18em;text-transform:uppercase;text-decoration:none;margin-bottom:20px}
+    .back-link:hover{color:var(--text)}
+    .reg-hero{position:relative;overflow:hidden;background:var(--paint);background-size:cover,220px 220px,cover;color:var(--cream);padding:clamp(24px,4vw,44px);border-radius:var(--r)}
+    .reg-hero::after{content:"";position:absolute;right:-90px;top:-90px;width:280px;height:280px;border:1px solid rgba(244,232,214,.2);border-radius:50%;pointer-events:none}
+    .reg-hero .mono{color:var(--glow)}
+    .reg-hero h1{font:700 clamp(28px,5vw,56px)/1 var(--display);letter-spacing:.02em;text-transform:uppercase;margin:14px 0 16px;max-width:18ch}
+    .reg-hero p{max-width:62ch;margin:0;color:rgba(244,232,214,.82);font-weight:300}
+    .reg-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+    .reg-meta span{border:1px solid rgba(244,232,214,.4);padding:7px 12px;font:500 10px var(--body);letter-spacing:.16em;text-transform:uppercase}
+    .reg-meta b{color:var(--glow);font-weight:600}
+    .reg-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,.8fr);gap:26px;align-items:start;margin-top:26px}
+    .reg-step{background:var(--card);border:1px solid var(--line);padding:clamp(20px,3vw,30px);margin-bottom:22px}
+    .reg-step:last-child{margin-bottom:0}
+    .reg-step-head{display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid var(--line-s)}
+    .step-no{width:28px;height:28px;border:1px solid var(--pink);color:var(--pink);border-radius:50%;display:flex;align-items:center;justify-content:center;font:600 11px var(--body);flex:none}
+    .reg-step-head h2{font:600 13px var(--body);letter-spacing:.18em;text-transform:uppercase;margin:0}
+    .reg-step-head .state{margin-left:auto;font:500 10px var(--body);letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
+    .step-copy{color:var(--soft);margin:0 0 16px;font-size:15px}
+    .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .form-grid .full{grid-column:1/-1}
+    .field-lbl{display:block;font:500 10px var(--body);letter-spacing:.16em;text-transform:uppercase;color:var(--soft);margin-bottom:6px}
+    .field-inp,.field-sel{width:100%;padding:12px 14px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-s);color:var(--text);font:400 15px var(--body);outline:none;transition:border-color .2s}
+    .field-inp:focus,.field-sel:focus{border-color:var(--pink)}
+    .field-inp::placeholder{color:rgba(111,81,72,.55)}
+    .field-sel{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--soft) 50%),linear-gradient(135deg,var(--soft) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+    .ev-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:20px 0 8px}
+    .ev-head .field-lbl{margin:0}
+    .ev-count{font:600 11px var(--body);letter-spacing:.12em;color:var(--pink)}
+    .ev-list{border:1px solid var(--line);background:var(--bg);max-height:440px;overflow:auto}
+    .ev-group{font:500 9px var(--body);letter-spacing:.2em;text-transform:uppercase;color:var(--soft);padding:12px 14px 6px}
+    .ev-item{display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--line-s);cursor:pointer;transition:background .15s}
+    .ev-item:hover{background:var(--pink-l)}
+    .ev-item input{width:16px;height:16px;accent-color:var(--pink);flex:none;cursor:pointer}
+    .ev-item-main{flex:1;min-width:0}
+    .ev-item-name{display:block;font-weight:500;font-size:14px;line-height:1.3}
+    .ev-item-meta{display:block;font-size:11px;color:var(--soft);margin-top:2px}
+    .ev-item-badge{font:500 9px var(--body);letter-spacing:.1em;text-transform:uppercase;border:1px solid var(--line);padding:3px 7px;color:var(--soft);white-space:nowrap}
+    .reg-submit{width:100%;margin-top:20px}
+    .reg-hint{text-align:center;font-size:11px;color:var(--soft);margin:10px 0 0}
+    .closed-note{display:none;border:1px solid var(--pink);background:var(--pink-l);padding:12px 14px;font-size:14px;margin-bottom:16px}
+    .reg-side{position:sticky;top:calc(var(--nav-h) + 16px)}
+    .pass-mini{background:var(--card);border:1px solid var(--line);padding:22px}
+    .pass-mini .mono{color:var(--pink)}
+    .pass-mini h3{font:700 18px var(--display);text-transform:uppercase;letter-spacing:.03em;margin:8px 0 16px}
+    .pass-mini dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:13px}
+    .pass-mini dt{color:var(--soft);font-size:10px;letter-spacing:.14em;text-transform:uppercase;align-self:center}
+    .pass-mini dd{margin:0;text-align:right;font-weight:500}
+    .reg-help{border:1px solid var(--line-s);padding:18px 20px;margin-top:16px;font-size:13px;color:var(--soft)}
+    .reg-help b{display:block;color:var(--text);font:500 10px var(--body);letter-spacing:.16em;text-transform:uppercase;margin-bottom:8px}
+    .reg-help a{color:var(--pink)}
+    .success-box{display:none;background:var(--card);border:1px solid var(--ok);padding:clamp(20px,3vw,30px);margin-top:22px}
+    .success-box h2{font:700 20px var(--display);text-transform:uppercase;margin:0 0 8px;color:var(--ok)}
+    .success-box p{margin:0 0 12px;color:var(--soft)}
+    .pass-id{display:inline-block;font:700 22px var(--display);letter-spacing:.04em;color:var(--text);border:1px dashed var(--line);padding:8px 14px;margin:4px 0 14px}
+    .success-events{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+    .success-events li{border:1px solid var(--line);padding:4px 9px;font-size:12px}
+    .status-card{background:var(--card);border:1px solid var(--line);padding:clamp(20px,3vw,30px);margin-top:26px}
+    .status-card h2{font:700 16px var(--display);text-transform:uppercase;margin:0 0 6px}
+    .status-card p{margin:0 0 14px;color:var(--soft);font-size:14px}
+    .status-row{display:flex;gap:10px;flex-wrap:wrap}
+    .status-row .field-inp{flex:1;min-width:220px}
+    .status-result{margin-top:14px;font-size:14px;display:none;border-top:1px solid var(--line-s);padding-top:14px}
+    .status-result b{display:block;margin-bottom:4px}
+    .status-result .err{color:var(--pink)}
+    .method-note{font-size:12px;color:var(--soft);margin-top:12px}
+    @media (max-width:860px){
+      .reg-grid{grid-template-columns:1fr}
+      .reg-side{position:static}
+      .form-grid{grid-template-columns:1fr}
+    }
+    @media (max-width:520px){
+      .reg-hero{padding:24px 20px}
+      .reg-step-head{align-items:flex-start}
+      .reg-step-head .state{display:none}
+      .ev-item-badge{display:none}
+    }
+    @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  </style>
+  <script defer src="assets/js/config.js?v=6"></script>
+  <script defer src="assets/js/api.js?v=6"></script>
+  <script defer src="assets/js/core.js?v=6"></script>
+  <script defer src="assets/js/pages/register.js?v=6"></script>
+</head>
+<body>
+  <main id="main" tabindex="-1">
+    <section class="sec tight g">
+      <div class="in reg-wrap">
+        <a class="back-link" href="index.html">← Back to home</a>
+
+        <header class="reg-hero">
+          <p class="mono" id="regKicker">Official student pass</p>
+          <h1>Register for <span id="regFestName">Daksham 3.AI</span></h1>
+          <p id="regIntro">One entry fee covers every event you choose. Pay through the official Google Form, then confirm your details here and pick your events.</p>
+          <div class="reg-meta">
+            <span>Fee <b id="regFeeAmt">—</b></span>
+            <span><b id="regRange">3–5</b> events included</span>
+            <span>No per-event fee</span>
+            <span>Instant pass ID</span>
+          </div>
+        </header>
+
+        <div class="reg-grid">
+          <div>
+            <section class="reg-step">
+              <div class="reg-step-head">
+                <span class="step-no">1</span>
+                <h2>Pay the entry fee</h2>
+                <span class="state" id="step1State">Required first</span>
+              </div>
+              <div class="closed-note" id="closedNote">Registration is currently closed. Follow the updates page for the next window.</div>
+              <p class="step-copy" id="stepCopy">Complete your payment and submit the official Google Form. Save the transaction ID you enter there — you will need it in step 2.</p>
+              <a class="btn" id="googleFormBtn" href="#" target="_blank" rel="noopener noreferrer">Open the registration form</a>
+              <p class="reg-hint" id="formNote">The form collects your details, transaction ID and payment screenshot.</p>
+            </section>
+
+            <section class="reg-step">
+              <div class="reg-step-head">
+                <span class="step-no">2</span>
+                <h2>Confirm your pass</h2>
+                <span class="state" id="step2State">Choose events</span>
+              </div>
+
+              <form id="regForm" novalidate>
+                <div class="form-grid">
+                  <div>
+                    <label class="field-lbl" for="fName">Full name *</label>
+                    <input class="field-inp" id="fName" name="full_name" required autocomplete="name" placeholder="Your full name">
+                  </div>
+                  <div>
+                    <label class="field-lbl" for="fEmail">Email address *</label>
+                    <input class="field-inp" id="fEmail" name="email" type="email" required autocomplete="email" placeholder="student@email.com">
+                  </div>
+                  <div>
+                    <label class="field-lbl" for="fPhone">Phone number</label>
+                    <input class="field-inp" id="fPhone" name="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210">
+                  </div>
+                  <div>
+                    <label class="field-lbl" for="fType">Student type *</label>
+                    <select class="field-sel" id="fType" name="university_type" required>
+                      <option value="internal">Our university</option>
+                      <option value="external">Other college / university</option>
+                    </select>
+                  </div>
+                  <div class="full">
+                    <label class="field-lbl" for="fCollege">University / college name *</label>
+                    <input class="field-inp" id="fCollege" name="university_name" required autocomplete="organization" placeholder="e.g. ABC University, Delhi">
+                  </div>
+                  <div class="full">
+                    <label class="field-lbl" for="fPayRef">Transaction ID / payment reference *</label>
+                    <input class="field-inp" id="fPayRef" name="payment_ref" required placeholder="The transaction ID you entered in the Google Form">
+                  </div>
+                </div>
+
+                <div class="ev-head">
+                  <span class="field-lbl">Choose your events *</span>
+                  <span class="ev-count" id="evCount">0 / 5</span>
+                </div>
+                <div class="ev-list" id="evList">
+                  <p style="padding:18px;color:var(--soft);font-size:13px">Loading events…</p>
+                </div>
+                <p class="reg-hint" id="evHint">Select between 3 and 5 events. One entry fee covers all of them.</p>
+
+                <div class="closed-note" id="formError" role="alert" style="margin-top:16px"></div>
+                <button class="btn reg-submit" id="submitBtn" type="submit">Complete registration</button>
+                <p class="reg-hint">Your pass ID is generated instantly and kept in the organisers' database.</p>
+              </form>
+            </section>
+
+            <div class="success-box" id="successBox">
+              <h2>Pass confirmed</h2>
+              <p id="successText"></p>
+              <span class="pass-id" id="passId">—</span>
+              <p style="margin-bottom:6px"><b id="successName"></b></p>
+              <ul class="success-events" id="successEvents"></ul>
+              <p class="method-note">Save this pass ID. Show it at the entry gate. If your payment is still pending, the organisers will verify it from your transaction ID.</p>
+            </div>
+          </div>
+
+          <aside class="reg-side">
+            <div class="pass-mini">
+              <p class="mono">Fest pass</p>
+              <h3 id="sideFestName">Daksham 3.AI</h3>
+              <dl>
+                <dt>Fee</dt><dd id="sideFee">—</dd>
+                <dt>Events</dt><dd id="sideRange">3–5</dd>
+                <dt>Selected</dt><dd id="sideSelected">0</dd>
+                <dt>Status</dt><dd id="sideStatus">Not registered</dd>
+              </dl>
+            </div>
+            <div class="reg-help">
+              <b>Already paid?</b>
+              Fill step 2 with the same email and transaction ID you used in the Google Form.
+              <b style="margin-top:14px">Need help?</b>
+              <span id="helpContact">Contact the organising committee.</span>
+            </div>
+          </aside>
+        </div>
+
+        <section class="status-card">
+          <h2>Check your pass</h2>
+          <p>Enter your pass ID or the email you registered with.</p>
+          <div class="status-row">
+            <input class="field-inp" id="statusInput" placeholder="DAKSHAM-0001 or student@email.com" autocomplete="off">
+            <button class="btn alt" id="statusBtn" type="button">Check status</button>
+          </div>
+          <div class="status-result" id="statusResult"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
