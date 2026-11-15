@@ -17,10 +17,11 @@
   const LIVE = CFG.source === 'live' || CFG.source === 'supabase';
 
   /* ---------- sources ---------- */
-  async function fromBackend() {
+  async function fromBackend(attempt = 1) {
     const base = String(CFG.apiBase ?? CFG.supabaseUrl ?? '').replace(/\/$/, '');
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
+    // Free hosting sleeps when idle and can take a minute to wake, so be patient.
+    const timer = setTimeout(() => ctrl.abort(), attempt === 1 ? 30000 : 60000);
     try {
       const headers = { 'Content-Type': 'application/json' };
       if (CFG.supabaseAnonKey) headers.apikey = CFG.supabaseAnonKey;
@@ -30,6 +31,18 @@
       if (!res.ok) throw new Error(`site_bundle failed: HTTP ${res.status}`);
       return await res.json();
     } finally { clearTimeout(timer); }
+  }
+
+  async function fromBackendWithRetry() {
+    let lastErr;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try { return await fromBackend(attempt); }
+      catch (err) {
+        lastErr = err;
+        if (attempt < 3) await new Promise(r => setTimeout(r, 1500));
+      }
+    }
+    throw lastErr;
   }
 
   /* Local mode mirrors what Row Level Security does on the server: only published rows. */
@@ -112,12 +125,12 @@
       const cached = readCache();
       if (cached && Date.now() - cached.at < TTL) return normalise(cached.data);
       try {
-        const data = await fromBackend();
+        const data = await fromBackendWithRetry();
         writeCache(data);
         return normalise(data);
       } catch (err) {
         if (cached) { console.warn('Using cached fest data:', err.message); return normalise(cached.data); }
-        throw new Error('The fest server is not reachable. Start the backend on port 5000 (or run START.bat).');
+        throw new Error('The fest server did not answer. It may still be waking up — try again in a minute.');
       }
     })();
     try { return await memo; } catch (e) { memo = null; throw e; }

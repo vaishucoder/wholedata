@@ -257,14 +257,19 @@
     renderNav(page);
     const main = $('#main');
     let bundle = null;
+    const slow = setTimeout(() => {
+      main.innerHTML = `<section class="sec g"><div class="in">${stateBox({ glyph: '…', title: 'Waking the server', text: 'The fest server sleeps when nobody visits. Give it up to a minute to start — the page loads by itself.' })}</div></section>`;
+    }, 3000);
     try {
       bundle = await window.FestAPI.getBundle();
+      clearTimeout(slow);
       const s = bundle.settings;
       if (s.short_name) { $('#brand-name').textContent = s.short_name; $('#brand-suffix').textContent = s.edition || ''; }
       await render(bundle, main);
     } catch (err) {
+      clearTimeout(slow);
       console.error(err);
-      main.innerHTML = `<section class="sec g"><div class="in">${stateBox({ glyph: '!', title: 'Something went wrong', text: 'We could not load the fest details. Check your connection and try again.', action: '<button class="btn" type="button" id="retry">Try again</button>' })}</div></section>`;
+      main.innerHTML = `<section class="sec g"><div class="in">${stateBox({ glyph: '!', title: 'Server is starting up', text: 'The fest site is waking up or briefly offline. Wait a few seconds, then tap Try again — it usually opens on the second attempt.', action: '<button class="btn" type="button" id="retry">Try again</button>' })}</div></section>`;
       $('#retry').addEventListener('click', () => location.reload());
     }
     renderFooter(bundle);
