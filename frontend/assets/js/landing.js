@@ -294,6 +294,12 @@
       $('#soc-mail').href = 'mailto:' + s.contact_email;
       $('#soc-mail').setAttribute('aria-label', 'Email ' + s.contact_email);
     }
+      /* announcements */
+    var anns = annSorted((b.announcements || []).filter(annLive));
+    if (anns.length) {
+      annStrip(anns);
+      setTimeout(function () { annPopup(anns, s); }, 1100);
+    }
   }
 
   function fail() {
