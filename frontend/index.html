@@ -6,6 +6,8 @@
 <title>DAKSHAM 3.0 | Beyond Human – Graphic Era Hill University, Dehradun</title>
 <meta name="description" content="DAKSHAM 3.0 – Beyond Human. Where Intelligence Meets Imagination. Presented by Graphic Era Hill University, Dehradun.">
 <meta name="theme-color" content="#080B16">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23386BFF'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23386BFF'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Orbitron:wght@700;900&family=Sora:wght@600&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
@@ -195,6 +197,40 @@ footer{border-top:1px solid var(--line);padding:46px 0;background:var(--black)}
 .foot-links{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-size:.9rem;color:var(--silver)}
 .foot-links a:hover{color:var(--white)}
 [hidden]{display:none !important}
+
+  /* announcements: banner strip + once-per-visit pop-up */
+.ann-strip{margin-top:76px;background:rgba(56,107,255,.12);border-bottom:1px solid var(--line);color:var(--white)}
+.ann-strip.urgent{background:var(--grad);color:#fff}
+.ann-strip .in{display:flex;align-items:center;gap:14px;padding-block:10px;min-height:52px;width:min(1120px,92%);margin:0 auto}
+.ann-strip .tag{flex:none;font:500 11px var(--f-body);letter-spacing:.22em;text-transform:uppercase;border:1px solid currentColor;border-radius:12px;padding:4px 10px;display:flex;align-items:center;gap:8px}
+.ann-strip .tag i{width:7px;height:7px;border-radius:50%;background:currentColor;animation:blink 1.4s steps(2) infinite}
+.ann-strip p{margin:0;flex:1;min-width:0;font-weight:500;line-height:1.4}
+.ann-strip p span{font-weight:400;opacity:.85}
+.ann-strip a{font:500 12px var(--f-body);letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;flex:none;color:inherit}
+.ann-strip .x{background:none;border:0;color:inherit;font:22px/1 var(--f-body);cursor:pointer;width:32px;height:32px;flex:none;border-radius:50%}
+.ann-strip .x:hover{background:rgba(0,0,0,.18)}
+@keyframes blink{50%{opacity:.2}}
+.annpop{position:fixed;inset:0;z-index:130;display:grid;place-items:center;padding:20px;background:rgba(4,7,16,.72);backdrop-filter:blur(6px);opacity:0;transition:opacity .22s}
+.annpop.open{opacity:1}
+.annpop-box{position:relative;width:min(520px,100%);max-height:min(80vh,640px);overflow:auto;background:linear-gradient(150deg,#0B1436 0%,#101A40 45%,#1A2358 80%,#221C56 100%);border:1px solid rgba(124,155,255,.35);border-radius:20px;padding:26px 26px 22px;box-shadow:0 30px 90px rgba(0,0,0,.6),0 0 60px rgba(56,107,255,.22);transform:translateY(14px) scale(.98);transition:transform .22s}
+.annpop.open .annpop-box{transform:none}
+.annpop-kicker{margin:0 0 6px;font:700 10px var(--f-logo);letter-spacing:.32em;text-transform:uppercase;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.annpop-box h3{margin:0 0 14px;font:700 1.45rem/1.15 var(--f-head);color:var(--white)}
+.annpop-x{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:rgba(8,11,22,.5);color:var(--silver);font-size:20px;line-height:1;cursor:pointer}
+.annpop-x:hover{color:#fff;border-color:var(--blue)}
+.annpop-list{display:grid;gap:10px}
+.annpop-it{background:rgba(7,12,24,.6);border:1px solid rgba(174,184,204,.09);border-radius:14px;padding:14px 16px;text-align:left}
+.annpop-it h4{margin:8px 0 4px;font:600 15px/1.35 var(--f-body);color:var(--white)}
+.annpop-it p{margin:0;color:var(--silver);font-size:13.5px;line-height:1.55;white-space:pre-line}
+.annpop-tag{display:inline-block;font:700 10px var(--f-logo);letter-spacing:.18em;text-transform:uppercase;padding:3px 9px;border-radius:999px;border:1px solid currentColor}
+.annpop-tag.urgent{color:#FF5C8A}
+.annpop-tag.high{color:#9FAEFF}
+.annpop-tag.normal{color:#8FB2FF}
+.annpop-it a{display:inline-block;margin-top:6px;font:600 12px var(--f-body);letter-spacing:.08em;color:#9FAEFF}
+.annpop-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px}
+.annpop-all{font:600 12px var(--f-body);letter-spacing:.1em;text-transform:uppercase;color:var(--silver)}
+.annpop-all:hover{color:var(--white)}
+@media (max-width:640px){.annpop-box{padding:22px 18px 18px;border-radius:16px}.annpop-box h3{font-size:1.25rem}.ann-strip{margin-top:64px}.ann-strip .in{flex-wrap:wrap;gap:8px 12px}.ann-strip p{flex-basis:calc(100% - 46px);order:2}.ann-strip .x{order:1;margin-left:auto}.ann-strip a{order:3}}
 </style>
 </head>
 <body>
