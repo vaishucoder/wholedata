@@ -319,3 +319,26 @@ footer .socials a:hover,.cbox:nth-child(2) .socials a:hover{background:var(--blu
 .band{border-block-color:var(--line)}
 .band span::after{color:var(--violet)}
 details[open] summary{color:var(--text)}
+/* ---------- announcements: homepage strip + site pop-up ---------- */
+.ann-strip{margin-top:76px}
+.annpop{position:fixed;inset:0;z-index:130;display:grid;place-items:center;padding:20px;background:rgba(4,7,16,.72);backdrop-filter:blur(6px);opacity:0;transition:opacity .22s}
+.annpop.open{opacity:1}
+.annpop-box{position:relative;width:min(520px,100%);max-height:min(80vh,640px);overflow:auto;background:var(--paint);border:1px solid rgba(124,155,255,.35);border-radius:20px;padding:26px 26px 22px;box-shadow:0 30px 90px rgba(0,0,0,.6),0 0 60px rgba(56,107,255,.22);transform:translateY(14px) scale(.98);transition:transform .22s}
+.annpop.open .annpop-box{transform:none}
+.annpop-kicker{margin:0 0 6px;font:700 10px var(--mono);letter-spacing:.32em;text-transform:uppercase;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.annpop-box h3{margin:0 0 14px;font:700 1.45rem/1.15 var(--title);color:var(--text)}
+.annpop-x{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:rgba(8,11,22,.5);color:var(--soft);font-size:20px;line-height:1;cursor:pointer}
+.annpop-x:hover{color:#fff;border-color:var(--blue)}
+.annpop-list{display:grid;gap:10px}
+.annpop-it{background:rgba(7,12,24,.6);border:1px solid var(--line-s);border-radius:14px;padding:14px 16px}
+.annpop-it h4{margin:8px 0 4px;font:700 15px/1.35 var(--body);color:var(--text)}
+.annpop-it p{margin:0;color:var(--soft);font-size:13.5px;line-height:1.55;white-space:pre-line}
+.annpop-tag{display:inline-block;font:700 10px var(--mono);letter-spacing:.18em;text-transform:uppercase;padding:3px 9px;border-radius:999px;border:1px solid currentColor}
+.annpop-tag.urgent{color:#FF5C8A}
+.annpop-tag.high{color:var(--lav)}
+.annpop-tag.normal{color:var(--glow)}
+.annpop-it a{display:inline-block;margin-top:6px;font:600 12px var(--body);letter-spacing:.08em;color:var(--lav)}
+.annpop-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px}
+.annpop-all{font:600 12px var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--soft)}
+.annpop-all:hover{color:var(--text)}
+@media (max-width:640px){.annpop-box{padding:22px 18px 18px;border-radius:16px}.annpop-box h3{font-size:1.25rem}.ann-strip{margin-top:64px}}
