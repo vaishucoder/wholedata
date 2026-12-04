@@ -154,6 +154,83 @@
     return bits.join(' · ');
   }
 
+    /* ---------- announcements: banner strip + once-per-visit pop-up ---------- */
+  var PRIO = { urgent: 0, high: 1, normal: 2 };
+  function annLive(a) {
+    var t = Date.now(), s = Date.parse(a.starts_at), e = Date.parse(a.ends_at);
+    return (isNaN(s) || s <= t) && (isNaN(e) || t < e);
+  }
+  function annSorted(list) {
+    return list.slice().sort(function (a, b) {
+      var pa = PRIO[a.priority], pb = PRIO[b.priority];
+      if (pa === undefined) pa = 2; if (pb === undefined) pb = 2;
+      return pa - pb || (b.pinned - a.pinned) || (Date.parse(b.starts_at) || 0) - (Date.parse(a.starts_at) || 0);
+    });
+  }
+  function safeLink(u) {
+    var t = String(u || '').trim();
+    return /^(https?:\/\/|mailto:|\/(?!\/))/i.test(t) ? t : '';
+  }
+  function annLabel(p) { return { urgent: 'Urgent', high: 'Important', normal: 'Update' }[p] || 'Update'; }
+
+  function annStrip(list) {
+    var dismissed = [];
+    try { dismissed = JSON.parse(sessionStorage.getItem('d3-strip') || '[]'); } catch (e) { dismissed = []; }
+    var top = list.filter(function (a) { return a.show_banner !== false; })[0];
+    if (!top || dismissed.indexOf(top.id) > -1) return;
+    var link = safeLink(top.link_url), more = list.length - 1;
+    var html = '<div class="strip ann-strip' + (top.priority === 'urgent' ? ' urgent' : '') + '" id="strip" role="region" aria-label="Announcement"><div class="in">'
+      + '<span class="tag"><i></i>' + annLabel(top.priority) + '</span>'
+      + '<p>' + esc(top.title) + (top.body ? ' <span>' + esc(top.body) + '</span>' : '') + '</p>'
+      + (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(top.link_label || 'Open') + ' &rarr;</a>' : '')
+      + (more > 0 ? '<a href="announcements.html">+' + more + ' more</a>' : '')
+      + '<button class="x" type="button" aria-label="Dismiss announcement">&times;</button>'
+      + '</div></div>';
+    header.insertAdjacentHTML('beforebegin', html);
+    var el = $('#strip');
+    $('.x', el).onclick = function () {
+      dismissed.push(top.id);
+      try { sessionStorage.setItem('d3-strip', JSON.stringify(dismissed)); } catch (e) { /* ignore */ }
+      el.remove();
+    };
+  }
+
+  function annPopup(list, settings) {
+    var shown = list.filter(function (a) { return a.show_popup; });
+    if (!shown.length) return;
+    var sig = shown.map(function (a) { return a.id; }).join(',');
+    try { if (sessionStorage.getItem('d3-popup') === sig) return; } catch (e) { /* ignore */ }
+    var items = shown.map(function (a) {
+      var link = safeLink(a.link_url);
+      return '<div class="annpop-it"><span class="annpop-tag ' + esc(a.priority || 'normal') + '">' + annLabel(a.priority) + '</span>'
+        + '<h4>' + esc(a.title) + '</h4>'
+        + (a.body ? '<p>' + esc(a.body) + '</p>' : '')
+        + (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(a.link_label || 'Read more') + ' &rarr;</a>' : '')
+        + '</div>';
+    }).join('');
+    var brand = [settings.short_name || 'Fest', settings.edition || ''].join(' ').trim();
+    var wrap = document.createElement('div');
+    wrap.className = 'annpop';
+    wrap.innerHTML = '<div class="annpop-box" role="dialog" aria-modal="true" aria-label="Announcements">'
+      + '<button class="annpop-x" type="button" aria-label="Close">&times;</button>'
+      + '<p class="annpop-kicker">' + esc(brand) + ' &middot; Live update</p>'
+      + '<h3>From the organisers</h3>'
+      + '<div class="annpop-list">' + items + '</div>'
+      + '<div class="annpop-actions"><button class="btn" type="button" data-close>Got it</button><a class="annpop-all" href="announcements.html">All updates &rarr;</a></div>'
+      + '</div>';
+    document.body.appendChild(wrap);
+    requestAnimationFrame(function () { wrap.classList.add('open'); });
+    function close() {
+      wrap.classList.remove('open');
+      try { sessionStorage.setItem('d3-popup', sig); } catch (e) { /* ignore */ }
+      setTimeout(function () { wrap.remove(); }, 240);
+    }
+    $('.annpop-x', wrap).onclick = close;
+    $('[data-close]', wrap).onclick = close;
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) close(); });
+    addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+  }
+
   /* ---------- render ---------- */
   function render(b) {
     bundle = b;
