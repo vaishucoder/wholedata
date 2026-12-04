@@ -194,6 +194,42 @@
     return { select };
   }
 
+    /* Announcements flagged "Show as popup" open once per visit (shared with the homepage). */
+  function annPopup(bundle) {
+    const live = (bundle.announcements || []).filter(a => a.show_popup && annActive(a)).sort(annSort);
+    if (!live.length) return;
+    const sig = live.map(a => a.id).join(',');
+    try { if (sessionStorage.getItem('d3-popup') === sig) return; } catch (e) { /* ignore */ }
+    const label = p => ({ urgent: 'Urgent', high: 'Important', normal: 'Update' }[p] || 'Update');
+    const items = live.slice(0, 4).map(a => {
+      const link = safeUrl(a.link_url);
+      return `<div class="annpop-it"><span class="annpop-tag ${esc(a.priority || 'normal')}">${label(a.priority)}</span>
+        <h4>${esc(a.title)}</h4>${a.body ? `<p>${esc(a.body)}</p>` : ''}
+        ${link ? `<a href="${esc(link)}"${extAttrs(link)}>${esc(a.link_label || 'Read more')} →</a>` : ''}</div>`;
+    }).join('');
+    const s = bundle.settings || {};
+    const wrap = document.createElement('div');
+    wrap.className = 'annpop';
+    wrap.innerHTML = `<div class="annpop-box" role="dialog" aria-modal="true" aria-label="Announcements">
+      <button class="annpop-x" type="button" aria-label="Close">×</button>
+      <p class="annpop-kicker">${esc([s.short_name || 'Fest', s.edition || ''].join(' ').trim())} · Live update</p>
+      <h3>From the organisers</h3>
+      <div class="annpop-list">${items}</div>
+      <div class="annpop-actions"><button class="btn" type="button" data-close>Got it</button><a class="annpop-all" href="announcements.html">All updates →</a></div>
+    </div>`;
+    document.body.appendChild(wrap);
+    requestAnimationFrame(() => wrap.classList.add('open'));
+    const close = () => {
+      wrap.classList.remove('open');
+      try { sessionStorage.setItem('d3-popup', sig); } catch (e) { /* ignore */ }
+      setTimeout(() => wrap.remove(), 240);
+    };
+    wrap.querySelector('.annpop-x').onclick = close;
+    wrap.querySelector('[data-close]').onclick = close;
+    wrap.addEventListener('click', e => { if (e.target === wrap) close(); });
+    addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  }
+
   /* ---------- shell ---------- */
   const NAV = [['index.html', 'Home', 'home'], ['events.html', 'Events', 'events'], ['schedule.html', 'Schedule', 'schedule'],
     ['stalls.html', 'Stalls', 'stalls'], ['announcements.html', 'Updates', 'announcements'], ['about.html', 'About', 'about']];
@@ -266,6 +302,7 @@
       const s = bundle.settings;
       if (s.short_name) { $('#brand-name').textContent = s.short_name; $('#brand-suffix').textContent = s.edition || ''; }
       await render(bundle, main);
+             setTimeout(() => annPopup(bundle), 1100);
     } catch (err) {
       clearTimeout(slow);
       console.error(err);
