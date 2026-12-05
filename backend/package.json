@@ -1,12 +1,20 @@
 {
   "name": "fest-backend",
   "version": "1.0.0",
-  "description": "Full-fledged dynamic backend for college fest portal with Admin Panel & Excel Export",
+  "description": "Backend and admin panel for the DAKSHAM fest website: events, website registration, and Excel/CSV exports.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
   },
-  "keywords": ["fest", "portal", "backend", "express", "sqlite"],
-  "author": "Antigravity",
-  "license": "ISC"
+  "keywords": [
+    "fest",
+    "portal",
+    "backend",
+    "sqlite"
+  ],
+  "license": "ISC",
+  "engines": {
+    "node": ">=22.5"
+  }
 }

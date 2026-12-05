@@ -80,7 +80,7 @@ function settingsObject(raw) {
     address: raw.contact_address || raw.address || '',
     map_url: raw.map_url || '',
     socials: parseArray(raw.socials).map(s => ({ label: s.label || s.name || 'Link', url: s.url || '' })).filter(s => s.url),
-    google_form_url: raw.google_form_url || '',
+    registration_url: 'register.html',
     registration_fee: raw.registration_fee || '',
     min_events: int(raw.min_events_per_student, 3),
     max_events: int(raw.max_events_per_student, 5),
@@ -94,7 +94,9 @@ function eventRow(row, settings) {
   if (row.contact_person || row.contact_phone) {
     coordinators.push({ name: row.contact_person || 'Coordinator', phone: row.contact_phone || '' });
   }
-  const registrationUrl = row.registration_url || settings.google_form_url || '';
+  /* Students register on the fest website itself. An event can still point to
+     its own external link (for example a partner's page) through registration_url. */
+  const registrationUrl = row.registration_url || `register.html?event=${encodeURIComponent(row.id)}`;
   return {
     id: row.id,
     slug: row.slug || slugify(row.title, row.id),
@@ -123,7 +125,7 @@ function eventRow(row, settings) {
     prize: row.prize_pool || '',
     registration_url: registrationUrl,
     registration_url_raw: row.registration_url || '',
-    registration_open: bool(row.registration_open) && !!registrationUrl && settings.registration_open !== false,
+    registration_open: bool(row.registration_open) && settings.registration_open !== false,
     registration_open_raw: bool(row.registration_open),
     registration_deadline: toIso(row.registration_deadline),
     image_url: row.image_url || '',
@@ -348,7 +350,7 @@ function computeHomepage(bundle) {
         subtitle: settings.tagline,
         fest_name: [settings.short_name, settings.edition].filter(Boolean).join(' '),
         tagline: settings.tagline,
-        google_form_url: settings.google_form_url,
+        registration_url: settings.registration_url,
         starts_at: settings.starts_at,
         ends_at: settings.ends_at
       },

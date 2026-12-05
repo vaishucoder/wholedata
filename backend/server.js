@@ -5,13 +5,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const url = require('node:url');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 const {
-  db, UPLOAD_DIR, initDb, verifyPassword, hashPassword,
+  db, UPLOAD_DIR, DEFAULT_ADMIN_PASSWORD, initDb, verifyPassword, hashPassword, transaction,
   getSettings, getSetting, setSetting, saveSettings, nextStudentId, nowIso
 } = require('./src/db.js');
 const {
-  buildBundle, computeHomepage, settingsObject, toIso, parseArray, bool, int, slugify
+  buildBundle: buildBundleFresh, computeHomepage, settingsObject, toIso, parseArray, bool, int, slugify
 } = require('./src/bundle.js');
 const { parseCsv, toCsv } = require('./src/csv.js');
 const { buildXlsx } = require('./src/xlsx.js');
@@ -20,8 +21,56 @@ initDb();
 
 const PORT = Number(process.env.PORT || 5000);
 const PUBLIC_SITE_URL = process.env.PUBLIC_SITE_URL || 'http://localhost:8000';
-const MAX_BODY = 16 * 1024 * 1024;
+const MAX_BODY = 8 * 1024 * 1024; // a 5 MB image grows by a third as base64
+const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+const BUNDLE_TTL_MS = 15 * 1000;
 const sessions = new Map();
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin'
+};
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With'
+};
+
+/* ---------- public bundle cache ----------
+   Every public page asks for the whole bundle. Building it runs several
+   queries, so keep the result briefly and drop it whenever an admin saves. */
+let bundleCache = null;
+function buildBundle(options) {
+  if (options && options.publishedOnly === false) return buildBundleFresh(options);
+  if (bundleCache && Date.now() - bundleCache.at < BUNDLE_TTL_MS) return bundleCache.data;
+  const data = buildBundleFresh();
+  bundleCache = { at: Date.now(), data };
+  return data;
+}
+function invalidateBundle() { bundleCache = null; }
+
+/* ---------- simple in-memory rate limiter ---------- */
+const buckets = new Map();
+function clientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.socket.remoteAddress || 'unknown';
+}
+function rateLimit(req, name, limit, windowMs) {
+  const key = `${name}:${clientIp(req)}`;
+  const now = Date.now();
+  let b = buckets.get(key);
+  if (!b || now - b.start > windowMs) { b = { start: now, count: 0 }; buckets.set(key, b); }
+  b.count += 1;
+  if (b.count > limit) {
+    const wait = Math.ceil((b.start + windowMs - now) / 60000);
+    throw new HttpError(429, `Too many attempts. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`);
+  }
+}
+function resetRateLimit(req, name) { buckets.delete(`${name}:${clientIp(req)}`); }
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, b] of buckets) if (now - b.start > 3600e3) buckets.delete(key);
+}, 10 * 60 * 1000).unref();
 
 /* =====================================================================
    helpers
@@ -36,16 +85,22 @@ class HttpError extends Error {
 }
 
 function sendJson(res, status, data, extraHeaders = {}) {
-  const payload = JSON.stringify(data);
-  res.writeHead(status, {
+  let payload = Buffer.from(JSON.stringify(data));
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(payload),
     'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With, X-Webhook-Token',
+    Vary: 'Accept-Encoding',
+    ...SECURITY_HEADERS,
+    ...CORS_HEADERS,
     ...extraHeaders
-  });
+  };
+  const accepts = String((res.req && res.req.headers['accept-encoding']) || '');
+  if (payload.length > 1024 && /\bgzip\b/.test(accepts)) {
+    payload = zlib.gzipSync(payload);
+    headers['Content-Encoding'] = 'gzip';
+  }
+  headers['Content-Length'] = payload.length;
+  res.writeHead(status, headers);
   res.end(payload);
 }
 
@@ -55,7 +110,8 @@ function sendCsv(res, filename, rows) {
     'Content-Type': 'text/csv; charset=utf-8',
     'Content-Disposition': `attachment; filename="${filename}"`,
     'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': '*'
+    ...SECURITY_HEADERS,
+    ...CORS_HEADERS
   });
   res.end(body);
 }
@@ -67,7 +123,8 @@ function sendXlsx(res, filename, sheets) {
     'Content-Disposition': `attachment; filename="${filename}"`,
     'Content-Length': buf.length,
     'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': '*'
+    ...SECURITY_HEADERS,
+    ...CORS_HEADERS
   });
   res.end(buf);
 }
@@ -83,8 +140,8 @@ function readBody(req) {
     req.on('data', chunk => {
       size += chunk.length;
       if (size > MAX_BODY) {
-        reject(new HttpError(413, 'Upload too large. Keep files under 5 MB.'));
-        req.destroy();
+        reject(new HttpError(413, 'Request too large. Keep images under 5 MB.'));
+        req.resume();
         return;
       }
       chunks.push(chunk);
@@ -101,24 +158,95 @@ function readBody(req) {
   });
 }
 
-function requireAdmin(req, res) {
-  const header = req.headers.authorization || '';
-  let token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  if (!token && req.url.startsWith('/api/admin/export/')) {
-    token = new URL(req.url, 'http://localhost').searchParams.get('token') || '';
+function bearerToken(req) {
+  const header = String(req.headers.authorization || '');
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+}
+
+function sqliteTime(value) {
+  const t = Date.parse(String(value || '').replace(' ', 'T') + 'Z');
+  return isNaN(t) ? 0 : t;
+}
+
+function dropSession(token) {
+  sessions.delete(token);
+  db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(token);
+}
+
+/* Sessions live for SESSION_TTL_MS after login. They survive restarts
+   because they are stored in the database, and expired rows are removed. */
+function sessionFor(token) {
+  if (!token) return null;
+  let s = sessions.get(token);
+  if (!s) {
+    const row = db.prepare('SELECT token, username, created_at FROM admin_sessions WHERE token = ?').get(token);
+    if (!row) return null;
+    s = { username: row.username, loginTime: sqliteTime(row.created_at) };
+    sessions.set(token, s);
   }
+  if (Date.now() - s.loginTime > SESSION_TTL_MS) {
+    dropSession(token);
+    return null;
+  }
+  return s;
+}
+
+function requireAdmin(req, res) {
+  const token = bearerToken(req);
   if (!token) {
     sendJson(res, 401, { error: 'Unauthorized: admin token required.' });
     return false;
   }
-  if (sessions.has(token)) return true;
-  const row = db.prepare('SELECT token FROM admin_sessions WHERE token = ?').get(token);
-  if (row) {
-    sessions.set(token, { loginTime: Date.now() });
-    return true;
+  const session = sessionFor(token);
+  if (!session) {
+    sendJson(res, 401, { error: 'Session expired. Please log in again.' });
+    return false;
   }
-  sendJson(res, 403, { error: 'Session expired. Please log in again.' });
+  req.admin = session;
+  return true;
+}
+
+function pruneSessions() {
+  const cutoff = new Date(Date.now() - SESSION_TTL_MS).toISOString().replace('T', ' ').slice(0, 19);
+  db.prepare('DELETE FROM admin_sessions WHERE created_at < ?').run(cutoff);
+  for (const [token, s] of sessions) if (Date.now() - s.loginTime > SESSION_TTL_MS) sessions.delete(token);
+}
+
+function usingDefaultPassword(username = 'admin') {
+  const admin = db.prepare('SELECT password_hash FROM admins WHERE username = ?').get(username);
+  return !!admin && verifyPassword(DEFAULT_ADMIN_PASSWORD, admin.password_hash);
+}
+
+/* Checks that uploaded bytes really are the image type they claim to be. */
+function looksLikeImage(buf, mime) {
+  if (!buf || buf.length < 12) return false;
+  if (mime === 'image/jpeg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (mime === 'image/png') return buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (mime === 'image/gif') return buf.slice(0, 4).toString('ascii') === 'GIF8';
+  if (mime === 'image/webp') return buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP';
   return false;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PAYMENT_STATES = new Set(['pending', 'verified', 'rejected']);
+const GENDERS = new Set(['', 'female', 'male', 'other', 'prefer-not']);
+
+/* Indian mobile numbers: accepts +91 / 0 prefixes, spaces and dashes,
+   and stores the plain 10 digits. Returns '' when the number is invalid. */
+function normalisePhone(value) {
+  let digits = String(value || '').replace(/\D+/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return /^[6-9]\d{9}$/.test(digits) ? digits : '';
+}
+
+function paymentState(value, fallback = 'pending') {
+  const v = cleanString(value, 20).toLowerCase();
+  return PAYMENT_STATES.has(v) ? v : fallback;
+}
+
+function universityType(value) {
+  return cleanString(value, 40) === 'internal' ? 'internal' : 'external';
 }
 
 function cleanString(value, max = 5000) {
@@ -195,7 +323,7 @@ function autoStatus(startsAt, endsAt) {
 }
 
 /* =====================================================================
-   Google Form response import
+   CSV column matching (used by the stall-application import)
    ===================================================================== */
 
 function normKey(value) {
@@ -223,130 +351,8 @@ function headerMap(headers) {
   return map;
 }
 
-function recordFromValues(get) {
-  return {
-    email: cleanString(get('email')),
-    name: cleanString(get('name')),
-    phone: cleanString(get('phone')),
-    type: cleanString(get('type')),
-    college: cleanString(get('college')),
-    ref: cleanString(get('ref')),
-    proof: cleanString(get('proof')),
-    roll: cleanString(get('roll')),
-    status: cleanString(get('status')),
-    amount: cleanString(get('amount'))
-  };
-}
-
-function recordsFromCsv(csvText) {
-  const rows = parseCsv(csvText);
-  if (rows.length < 2) return [];
-  const headers = rows[0];
-  const map = headerMap(headers);
-  if (map.email === undefined) {
-    throw new HttpError(400, 'Could not find an email column in this CSV. Export the Google Form responses as CSV, then try again.');
-  }
-  return rows.slice(1).map(row => recordFromValues(key => {
-    const i = map[key];
-    return i === undefined ? '' : row[i];
-  })).filter(r => r.email || r.name);
-}
-
-function recordsFromWebhook(body) {
-  const data = body && body.data && typeof body.data === 'object' ? body.data : body;
-  if (!data || typeof data !== 'object') throw new HttpError(400, 'Expected a JSON object.');
-  const headers = Object.keys(data);
-  const map = headerMap(headers);
-  if (map.email === undefined) {
-    const simple = ['email', 'name', 'phone', 'type', 'college', 'ref', 'proof'];
-    if (!simple.some(k => data[k] !== undefined)) {
-      throw new HttpError(400, 'No recognisable form fields in the payload.');
-    }
-    return [recordFromValues(k => data[k])];
-  }
-  return [recordFromValues(k => {
-    const i = map[k];
-    return i === undefined ? data[k] : data[headers[i]];
-  })];
-}
-
-function inferUniversityType(record) {
-  const explicit = String(record.type || '').toLowerCase();
-  if (explicit.includes('internal') || explicit.includes('our university') || explicit.includes('same university') || explicit.includes('own')) return 'internal';
-  if (explicit.includes('external') || explicit.includes('other')) return 'external';
-  const home = String(getSetting('college_name', '')).trim().toLowerCase();
-  const school = String(record.college || '').trim().toLowerCase();
-  if (home && school && school === home) return 'internal';
-  return 'external';
-}
-
 function findRegistrationByEmail(email) {
   return db.prepare('SELECT * FROM registrations WHERE lower(email) = lower(?)').get(email);
-}
-
-function importFormRecords(records, { verify = false, source = 'google-form' } = {}) {
-  const summary = { imported: 0, updated: 0, skipped: 0, errors: [] };
-  const insert = db.prepare(`
-    INSERT INTO registrations (
-      student_id, full_name, email, phone, university_type, university_name,
-      payment_ref, payment_proof_url, payment_status, source, notes, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const update = db.prepare(`
-    UPDATE registrations SET
-      full_name = ?, phone = ?, university_type = ?, university_name = ?,
-      payment_ref = ?, payment_proof_url = ?, payment_status = ?, source = ?, notes = ?, updated_at = ?
-    WHERE id = ?
-  `);
-
-  for (const record of records) {
-    const email = cleanString(record.email, 200).toLowerCase();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      summary.skipped += 1;
-      summary.errors.push(`Skipped a row without a valid email${record.name ? ` (${record.name})` : ''}.`);
-      continue;
-    }
-    const statusText = String(record.status || '').toLowerCase();
-    const paymentStatus = verify || statusText.includes('verif') || statusText.includes('paid')
-      ? 'verified'
-      : 'pending';
-    const notes = record.roll ? `Roll/Student ID: ${record.roll}` : '';
-    const existing = findRegistrationByEmail(email);
-
-    if (existing) {
-      update.run(
-        record.name || existing.full_name,
-        record.phone || existing.phone || '',
-        inferUniversityType(record),
-        record.college || existing.university_name || '',
-        record.ref || existing.payment_ref || '',
-        record.proof || existing.payment_proof_url || '',
-        existing.payment_status === 'verified' ? 'verified' : paymentStatus,
-        source,
-        [existing.notes, notes].filter(Boolean).join(' | '),
-        nowIso(),
-        existing.id
-      );
-      summary.updated += 1;
-    } else {
-      insert.run(
-        nextStudentId(),
-        record.name || 'Student',
-        email,
-        record.phone || '',
-        inferUniversityType(record),
-        record.college || '',
-        record.ref || '',
-        record.proof || '',
-        paymentStatus,
-        source,
-        notes,
-        nowIso()
-      );
-      summary.imported += 1;
-    }
-  }
-  return summary;
 }
 
 /* =====================================================================
@@ -371,15 +377,18 @@ function participationData() {
   const events = db.prepare('SELECT id, title, category, starts_at, venue FROM events ORDER BY title ASC').all();
   const links = db.prepare(`
     SELECT se.event_id, se.student_id, r.full_name, r.email, r.phone,
-           r.university_type, r.university_name, r.payment_ref, r.payment_status
+           r.university_type, r.university_name, r.course, r.year_of_study, r.payment_ref, r.payment_status
     FROM student_events se
     LEFT JOIN registrations r ON r.student_id = se.student_id
     ORDER BY r.full_name ASC
   `).all();
-  return events.map(e => ({
-    ...e,
-    participants: links.filter(l => Number(l.event_id) === Number(e.id))
-  }));
+  const byEvent = new Map();
+  for (const l of links) {
+    const k = Number(l.event_id);
+    if (!byEvent.has(k)) byEvent.set(k, []);
+    byEvent.get(k).push(l);
+  }
+  return events.map(e => ({ ...e, participants: byEvent.get(Number(e.id)) || [] }));
 }
 
 function stallRegistrationData() {
@@ -394,28 +403,29 @@ function stallRegistrationData() {
 function registrationSheetRows() {
   const regs = registrationsWithEvents();
   return [
-    ['Pass ID', 'Full Name', 'Email', 'Phone', 'University Type', 'University / College', 'Payment Ref', 'Payment Status', 'Payment Proof', 'Events Count', 'Selected Events', 'Source', 'Registered At'],
+    ['Pass ID', 'Full Name', 'Email', 'Phone', 'Gender', 'University Type', 'University / College', 'Course', 'Year', 'Roll / Enrolment No.', 'City', 'Payment Ref', 'Payment Status', 'Events Count', 'Selected Events', 'Source', 'Notes', 'Registered At'],
     ...regs.map(r => [
-      r.student_id, r.full_name, r.email, r.phone || '', r.university_type,
-      r.university_name || '', r.payment_ref || '', r.payment_status,
-      r.payment_proof_url || '', r.selected_events.length,
-      r.selected_events.map(e => e.title).join(' | '), r.source || '', r.created_at
+      r.student_id, r.full_name, r.email, r.phone || '', r.gender || '', r.university_type,
+      r.university_name || '', r.course || '', r.year_of_study || '', r.roll_number || '', r.city || '',
+      r.payment_ref || '', r.payment_status, r.selected_events.length,
+      r.selected_events.map(e => e.title).join(' | '), r.source || '', r.notes || '', r.created_at
     ])
   ];
 }
 
 function participationSheetRows() {
-  const rows = [['Event', 'Category', 'Venue', 'When', 'Pass ID', 'Student Name', 'Email', 'Phone', 'University Type', 'College', 'Payment Ref', 'Payment Status']];
+  const rows = [['Event', 'Category', 'Venue', 'When', 'Pass ID', 'Student Name', 'Email', 'Phone', 'University Type', 'College', 'Course', 'Year', 'Payment Ref', 'Payment Status']];
   for (const event of participationData()) {
     if (!event.participants.length) {
-      rows.push([event.title, event.category, event.venue || '', event.starts_at || '', '', 'No participants yet', '', '', '', '', '', '']);
+      rows.push([event.title, event.category, event.venue || '', event.starts_at || '', '', 'No participants yet', '', '', '', '', '', '', '', '']);
       continue;
     }
     for (const p of event.participants) {
       rows.push([
         event.title, event.category, event.venue || '', event.starts_at || '',
         p.student_id || '', p.full_name || '', p.email || '', p.phone || '',
-        p.university_type || '', p.university_name || '', p.payment_ref || '', p.payment_status || ''
+        p.university_type || '', p.university_name || '', p.course || '', p.year_of_study || '',
+        p.payment_ref || '', p.payment_status || ''
       ]);
     }
   }
@@ -424,7 +434,8 @@ function participationSheetRows() {
 
 function eventSheet(event) {
   const participants = db.prepare(`
-    SELECT se.student_id, r.full_name, r.email, r.phone, r.university_type, r.university_name, r.payment_ref, r.payment_status
+    SELECT se.student_id, r.full_name, r.email, r.phone, r.university_type, r.university_name,
+           r.course, r.year_of_study, r.payment_ref, r.payment_status
     FROM student_events se
     LEFT JOIN registrations r ON r.student_id = se.student_id
     WHERE se.event_id = ?
@@ -436,10 +447,11 @@ function eventSheet(event) {
     ['Venue', event.venue || ''],
     ['When', event.starts_at || event.when_note || 'To be announced'],
     [],
-    ['Pass ID', 'Student Name', 'Email', 'Phone', 'University Type', 'College', 'Payment Ref', 'Payment Status'],
+    ['Pass ID', 'Student Name', 'Email', 'Phone', 'University Type', 'College', 'Course', 'Year', 'Payment Ref', 'Payment Status'],
     ...participants.map(p => [
       p.student_id || '', p.full_name || '', p.email || '', p.phone || '',
-      p.university_type || '', p.university_name || '', p.payment_ref || '', p.payment_status || ''
+      p.university_type || '', p.university_name || '', p.course || '', p.year_of_study || '',
+      p.payment_ref || '', p.payment_status || ''
     ])
   ];
 }
@@ -490,108 +502,106 @@ function allWorkbook() {
    registration submit
    ===================================================================== */
 
+function publicStudent(reg, enrolled) {
+  return {
+    student_id: reg.student_id,
+    full_name: reg.full_name,
+    university_type: reg.university_type,
+    university_name: reg.university_name || '',
+    course: reg.course || '',
+    year_of_study: reg.year_of_study || '',
+    payment_status: reg.payment_status,
+    created_at: reg.created_at,
+    enrolled_events: enrolled
+  };
+}
+
+function enrolledEvents(studentId) {
+  return db.prepare('SELECT event_id AS id, event_title AS title FROM student_events WHERE student_id = ? ORDER BY id ASC').all(studentId);
+}
+
+/* Public self-registration on the fest website. */
 function submitRegistration(body) {
   const settings = getSettings();
   if (settings.registration_open !== undefined && !bool(settings.registration_open)) {
     throw new HttpError(403, 'Registration is currently closed.');
   }
 
-  const fullName = cleanString(body.full_name, 200);
+  /* Bots fill every field, people never see this one. */
+  if (cleanString(body.website, 200)) throw new HttpError(400, 'Could not submit the form. Please try again.');
+
+  const fullName = cleanString(body.full_name, 120).replace(/\s+/g, ' ');
   const email = cleanString(body.email, 200).toLowerCase();
-  const phone = cleanString(body.phone, 40);
-  const universityType = cleanString(body.university_type, 40) === 'internal' ? 'internal' : 'external';
-  const universityName = cleanString(body.university_name, 200);
+  const phone = normalisePhone(body.phone);
+  const gender = cleanString(body.gender, 20).toLowerCase();
+  const uniType = universityType(body.university_type);
+  const homeCollege = cleanString(settings.college_name, 200);
+  const universityName = cleanString(body.university_name, 200) || (uniType === 'internal' ? homeCollege : '');
+  const course = cleanString(body.course, 120);
+  const year = cleanString(body.year_of_study, 40);
+  const roll = cleanString(body.roll_number, 60);
+  const city = cleanString(body.city, 80);
   const paymentRef = cleanString(body.payment_ref, 120);
-  const proof = cleanString(body.payment_proof_url, 1000);
 
-  if (!fullName) throw new HttpError(400, 'Full name is required.');
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'A valid email is required.');
-  if (!paymentRef) throw new HttpError(400, 'The Google Form transaction ID / payment reference is required. Your entry fee must be paid first.');
-  if (!universityName) throw new HttpError(400, 'University / college name is required.');
+  if (fullName.length < 2) throw new HttpError(400, 'Enter your full name.');
+  if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Enter a valid email address.');
+  if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
+  if (!GENDERS.has(gender)) throw new HttpError(400, 'Choose a valid gender option.');
+  if (!universityName) throw new HttpError(400, 'Enter your university or college name.');
+  if (!course) throw new HttpError(400, 'Enter your course, for example B.Tech CSE or BBA.');
+  if (!year) throw new HttpError(400, 'Choose your year of study.');
+  if (!bool(body.consent)) throw new HttpError(400, 'Please accept the fest rules to continue.');
 
-  const publishedEvents = db.prepare('SELECT id, title FROM events WHERE is_published = 1').all();
+  const publishedEvents = db.prepare('SELECT id, title, registration_open FROM events WHERE is_published = 1').all();
   const ids = [...new Set((Array.isArray(body.selected_event_ids) ? body.selected_event_ids : []).map(v => int(v)).filter(Boolean))];
   const max = Math.min(int(settings.max_events_per_student, 5), publishedEvents.length);
   const min = Math.min(int(settings.min_events_per_student, 3), max);
+  if (!publishedEvents.length) throw new HttpError(409, 'No events are open for registration yet.');
   if (ids.length < min || ids.length > max) {
     throw new HttpError(400, `Choose between ${min} and ${max} events.`);
   }
   const chosen = publishedEvents.filter(e => ids.includes(Number(e.id)));
   if (chosen.length !== ids.length) throw new HttpError(400, 'One of the selected events is no longer available. Refresh and try again.');
+  const closed = chosen.find(e => !bool(e.registration_open));
+  if (closed) throw new HttpError(400, `Registration for “${closed.title}” is closed. Pick another event.`);
 
-  if (bool(settings.require_form_record)) {
-    const imported = findRegistrationByEmail(email);
-    if (!imported || imported.source === 'portal') {
-      throw new HttpError(403, 'We have not received your Google Form response yet. Submit the form (or ask the organisers to import it), then try again.');
-    }
+  if (findRegistrationByEmail(email)) {
+    throw new HttpError(409, 'This email is already registered. Use “Check your pass” below with your pass ID, or contact the organisers.');
+  }
+  if (db.prepare('SELECT 1 FROM registrations WHERE phone = ?').get(phone)) {
+    throw new HttpError(409, 'This mobile number is already registered. Use “Check your pass” below, or contact the organisers.');
   }
 
-  const byRef = paymentRef
-    ? db.prepare('SELECT * FROM registrations WHERE lower(payment_ref) = lower(?)').get(paymentRef)
-    : null;
-  let reg = findRegistrationByEmail(email);
-
-  if (reg) {
-    const enrolled = db.prepare('SELECT COUNT(*) AS c FROM student_events WHERE student_id = ?').get(reg.student_id).c;
-    if (enrolled > 0) {
-      throw new HttpError(409, `This email is already registered. Your pass ID is ${reg.student_id}.`);
-    }
-    if (reg.payment_ref && paymentRef && reg.payment_ref.toLowerCase() !== paymentRef.toLowerCase()) {
-      throw new HttpError(409, 'This email is already linked to a different payment. Contact the organisers with your transaction ID.');
-    }
-  } else if (byRef) {
-    if (byRef.email.toLowerCase() !== email) {
-      throw new HttpError(409, 'This transaction ID is already linked to another registration. Contact the organisers.');
-    }
-    reg = byRef;
-  }
-
-  let studentId;
-  if (reg) {
-    studentId = reg.student_id;
-    db.prepare(`
-      UPDATE registrations SET
-        full_name = ?, phone = ?, university_type = ?, university_name = ?,
-        payment_ref = ?, payment_proof_url = ?, source = 'portal', updated_at = ?
-      WHERE id = ?
-    `).run(
-      fullName, phone || reg.phone || '', universityType,
-      universityName || reg.university_name || '',
-      paymentRef || reg.payment_ref || '', proof || reg.payment_proof_url || '',
-      nowIso(), reg.id
-    );
-  } else {
-    studentId = nextStudentId();
+  const studentId = transaction(() => {
+    const id = nextStudentId();
     db.prepare(`
       INSERT INTO registrations (
-        student_id, full_name, email, phone, university_type, university_name,
-        payment_ref, payment_proof_url, payment_status, source, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'portal', ?)
-    `).run(studentId, fullName, email, phone, universityType, universityName, paymentRef, proof, nowIso());
-  }
-
-  const insertLink = db.prepare('INSERT OR IGNORE INTO student_events (student_id, event_id, event_title) VALUES (?, ?, ?)');
-  for (const event of chosen) insertLink.run(studentId, event.id, event.title);
+        student_id, full_name, email, phone, gender, university_type, university_name,
+        course, year_of_study, roll_number, city, payment_ref, payment_status, source, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'website', ?)
+    `).run(id, fullName, email, phone, gender, uniType, universityName, course, year, roll, city, paymentRef, nowIso());
+    const link = db.prepare('INSERT OR IGNORE INTO student_events (student_id, event_id, event_title) VALUES (?, ?, ?)');
+    for (const event of chosen) link.run(id, event.id, event.title);
+    return id;
+  });
 
   const student = db.prepare('SELECT * FROM registrations WHERE student_id = ?').get(studentId);
-  const enrolled = db.prepare('SELECT event_id AS id, event_title AS title FROM student_events WHERE student_id = ? ORDER BY id ASC').all(studentId);
-
   return {
     success: true,
-    message: student.payment_status === 'verified'
-      ? 'Registration confirmed. Your fest pass is ready.'
-      : 'Pass created. Payment is awaiting verification by the organisers.',
-    student: {
-      student_id: student.student_id,
-      full_name: student.full_name,
-      email: student.email,
-      phone: student.phone,
-      university_type: student.university_type,
-      university_name: student.university_name,
-      payment_status: student.payment_status,
-      enrolled_events: enrolled
-    }
+    message: 'You are registered. Save your pass ID and show it at the entry desk.',
+    student: { ...publicStudent(student, enrolledEvents(studentId)), email: student.email, phone: student.phone }
   };
+}
+
+/* Looking up a pass needs the pass ID AND the email used to register,
+   so nobody can read other students' details by guessing IDs. */
+function lookupPass(body) {
+  const passId = cleanString(body.pass_id, 40).toUpperCase();
+  const email = cleanString(body.email, 200).toLowerCase();
+  if (!passId || !email) throw new HttpError(400, 'Enter your pass ID and the email you registered with.');
+  const reg = db.prepare('SELECT * FROM registrations WHERE student_id = ? AND lower(email) = ?').get(passId, email);
+  if (!reg) throw new HttpError(404, 'No pass matches that pass ID and email.');
+  return { registered: true, student: publicStudent(reg, enrolledEvents(reg.student_id)) };
 }
 
 /* =====================================================================
@@ -615,17 +625,27 @@ const MIME = {
 };
 
 const server = http.createServer(async (req, res) => {
-  const parsedUrl = url.parse(req.url, true);
-  const pathname = decodeURIComponent(parsedUrl.pathname || '/');
   const method = String(req.method || 'GET').toUpperCase();
 
   if (method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With, X-Webhook-Token'
-    });
+    res.writeHead(204, { ...CORS_HEADERS, 'Access-Control-Max-Age': '86400' });
     return res.end();
+  }
+
+  /* A malformed URL such as /%E0%A4%A must not crash the process. */
+  let parsedUrl;
+  let pathname;
+  try {
+    parsedUrl = url.parse(req.url, true);
+    pathname = decodeURIComponent(parsedUrl.pathname || '/');
+  } catch {
+    return sendJson(res, 400, { error: 'Malformed URL.' });
+  }
+
+  /* Any admin write can change public content: drop the cached bundle when it finishes. */
+  if (method !== 'GET' && pathname.startsWith('/api/admin/')) {
+    invalidateBundle();
+    res.on('finish', invalidateBundle);
   }
 
   try {
@@ -634,10 +654,12 @@ const server = http.createServer(async (req, res) => {
       const name = pathname.slice('/uploads/'.length);
       if (!/^[a-z0-9._-]+$/i.test(name)) return sendJson(res, 400, { error: 'Invalid file name.' });
       const filePath = path.join(UPLOAD_DIR, name);
-      if (!filePath.startsWith(UPLOAD_DIR) || !fs.existsSync(filePath)) return sendJson(res, 404, { error: 'File not found.' });
+      if (!filePath.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(filePath)) return sendJson(res, 404, { error: 'File not found.' });
       res.writeHead(200, {
         'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
-        'Cache-Control': 'public, max-age=86400'
+        'Cache-Control': 'public, max-age=604800, immutable',
+        ...SECURITY_HEADERS,
+        'Access-Control-Allow-Origin': '*'
       });
       return fs.createReadStream(filePath).pipe(res);
     }
@@ -733,87 +755,38 @@ const server = http.createServer(async (req, res) => {
       const bundle = buildBundle();
       const events = bundle.events.map(e => ({
         id: e.id, title: e.title, category: e.category_name, category_slug: e.category,
-        venue: e.venue, starts_at: e.starts_at, when_note: e.when_note, team_size: e.team_size
+        venue: e.venue, starts_at: e.starts_at, when_note: e.when_note, team_size: e.team_size,
+        registration_open: e.registration_open
       }));
       return sendJson(res, 200, {
         short_name: bundle.settings.short_name,
         edition: bundle.settings.edition,
         fest_name: [bundle.settings.short_name, bundle.settings.edition].filter(Boolean).join(' '),
-        google_form_url: settings.google_form_url || '',
-        form_configured: !!settings.google_form_url,
+        college_name: bundle.settings.college_name,
+        contact_email: bundle.settings.contact_email,
+        contact_phone: bundle.settings.contact_phone,
         registration_fee: settings.registration_fee || '',
         min_events: Math.min(int(settings.min_events_per_student, 3), Math.max(1, events.length)),
         max_events: Math.min(int(settings.max_events_per_student, 5), Math.max(1, events.length)),
         registration_open: settings.registration_open === undefined ? true : bool(settings.registration_open),
         instructions: settings.registration_instructions || '',
-        require_form_record: bool(settings.require_form_record),
         available_events: events
       });
     }
 
-    if (pathname === '/api/registration/lookup' && method === 'GET') {
-      const email = cleanString(parsedUrl.query.email, 200).toLowerCase();
-      const ref = cleanString(parsedUrl.query.ref, 120);
-      if (!email || !ref) throw new HttpError(400, 'Enter both your email and transaction ID.');
-      const reg = findRegistrationByEmail(email);
-      const refMatches = reg && (!reg.payment_ref || reg.payment_ref.toLowerCase() === ref.toLowerCase());
-      if (!reg || !refMatches) return sendJson(res, 200, { found: false });
-      const enrolled = db.prepare('SELECT event_id AS id, event_title AS title FROM student_events WHERE student_id = ?').all(reg.student_id);
-      return sendJson(res, 200, {
-        found: true,
-        already_enrolled: enrolled.length > 0,
-        student: {
-          student_id: reg.student_id,
-          full_name: reg.full_name,
-          email: reg.email,
-          phone: reg.phone || '',
-          university_type: reg.university_type,
-          university_name: reg.university_name || '',
-          payment_status: reg.payment_status
-        },
-        enrolled_events: enrolled
-      });
-    }
-
     if (pathname === '/api/registration/submit' && method === 'POST') {
+      rateLimit(req, 'register', 60, 15 * 60 * 1000); // generous: a campus shares one IP
       return sendJson(res, 201, submitRegistration(await readBody(req)));
     }
 
-    const statusMatch = pathname.match(/^\/api\/registration\/status\/(.+)$/);
-    if (statusMatch && method === 'GET') {
-      const key = decodeURIComponent(statusMatch[1]);
-      const reg = db.prepare('SELECT * FROM registrations WHERE student_id = ? OR lower(email) = lower(?)').get(key, key);
-      if (!reg) return sendJson(res, 404, { registered: false, message: 'No registration found for that pass ID or email.' });
-      const events = db.prepare('SELECT event_id AS id, event_title AS title FROM student_events WHERE student_id = ?').all(reg.student_id);
-      return sendJson(res, 200, {
-        registered: true,
-        student: {
-          student_id: reg.student_id,
-          full_name: reg.full_name,
-          email: reg.email,
-          phone: reg.phone || '',
-          university_type: reg.university_type,
-          university_name: reg.university_name || '',
-          payment_status: reg.payment_status,
-          created_at: reg.created_at,
-          enrolled_events: events
-        }
-      });
-    }
-
-    /* Google Apps Script / Zapier hook: Form submit -> portal registration. */
-    if (pathname === '/api/webhooks/google-form' && method === 'POST') {
-      const settings = getSettings();
-      const token = parsedUrl.query.token || req.headers['x-webhook-token'];
-      if (!settings.webhook_token || token !== settings.webhook_token) {
-        throw new HttpError(401, 'Invalid webhook token.');
-      }
-      const summary = importFormRecords(recordsFromWebhook(await readBody(req)), { source: 'google-form-webhook' });
-      return sendJson(res, 200, { success: true, ...summary });
+    if (pathname === '/api/registration/status' && method === 'POST') {
+      rateLimit(req, 'pass-lookup', 60, 15 * 60 * 1000);
+      return sendJson(res, 200, lookupPass(await readBody(req)));
     }
 
     /* ---------- admin auth ---------- */
     if (pathname === '/api/admin/login' && method === 'POST') {
+      rateLimit(req, 'login', 10, 15 * 60 * 1000);
       const body = await readBody(req);
       const username = cleanString(body.username, 80);
       const password = String(body.password || '');
@@ -821,38 +794,53 @@ const server = http.createServer(async (req, res) => {
       if (!admin || !verifyPassword(password, admin.password_hash)) {
         throw new HttpError(401, 'Invalid admin credentials.');
       }
+      resetRateLimit(req, 'login');
+      pruneSessions();
       const token = crypto.randomBytes(32).toString('hex');
-      sessions.set(token, { loginTime: Date.now() });
+      sessions.set(token, { username: admin.username, loginTime: Date.now() });
       db.prepare('INSERT OR REPLACE INTO admin_sessions (token, username) VALUES (?, ?)').run(token, admin.username);
-      return sendJson(res, 200, { success: true, token, username: admin.username });
+      return sendJson(res, 200, {
+        success: true,
+        token,
+        username: admin.username,
+        default_password: password === DEFAULT_ADMIN_PASSWORD
+      });
     }
 
     if (pathname === '/api/admin/logout' && method === 'POST') {
-      const header = req.headers.authorization || '';
-      const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-      if (token) {
-        sessions.delete(token);
-        db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(token);
-      }
+      const token = bearerToken(req);
+      if (token) dropSession(token);
       return sendJson(res, 200, { success: true });
     }
 
     if (pathname === '/api/admin/me' && method === 'GET') {
       if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, { authenticated: true, role: 'admin' });
+      return sendJson(res, 200, {
+        authenticated: true,
+        role: 'admin',
+        username: req.admin.username,
+        default_password: usingDefaultPassword(req.admin.username || 'admin')
+      });
     }
 
     if (pathname === '/api/admin/password' && method === 'POST') {
       if (!requireAdmin(req, res)) return;
+      rateLimit(req, 'password', 10, 15 * 60 * 1000);
       const body = await readBody(req);
-      const admin = db.prepare("SELECT * FROM admins WHERE username = 'admin'").get();
+      const username = req.admin.username || 'admin';
+      const admin = db.prepare('SELECT * FROM admins WHERE username = ?').get(username);
       if (!admin || !verifyPassword(String(body.current_password || ''), admin.password_hash)) {
         throw new HttpError(400, 'Current password is incorrect.');
       }
       const next = String(body.new_password || '');
-      if (next.length < 6) throw new HttpError(400, 'The new password must be at least 6 characters.');
-      db.prepare("UPDATE admins SET password_hash = ? WHERE username = 'admin'").run(hashPassword(next));
-      return sendJson(res, 200, { success: true, message: 'Password updated.' });
+      if (next.length < 8) throw new HttpError(400, 'The new password must be at least 8 characters.');
+      if (next === DEFAULT_ADMIN_PASSWORD) throw new HttpError(400, 'Choose a password other than the default one.');
+      db.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(hashPassword(next), admin.id);
+      /* Sign out every other session that used the old password. */
+      const current = bearerToken(req);
+      db.prepare('DELETE FROM admin_sessions WHERE username = ? AND token <> ?').run(username, current);
+      for (const [token, s] of sessions) if (token !== current && s.username === username) sessions.delete(token);
+      return sendJson(res, 200, { success: true, message: 'Password updated. Other devices have been signed out.' });
     }
 
     /* ---------- admin dashboard ---------- */
@@ -891,13 +879,6 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const saved = saveSettings(body);
       return sendJson(res, 200, { success: true, settings: saved });
-    }
-
-    if (pathname === '/api/admin/webhook-token' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
-      const token = crypto.randomBytes(18).toString('hex');
-      setSetting('webhook_token', token);
-      return sendJson(res, 200, { success: true, webhook_token: token });
     }
 
     /* ---------- admin events ---------- */
@@ -1296,30 +1277,39 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/admin/registrations' && method === 'POST') {
       if (!requireAdmin(req, res)) return;
       const body = await readBody(req);
-      const fullName = cleanString(body.full_name, 200);
+      const fullName = cleanString(body.full_name, 120);
       const email = cleanString(body.email, 200).toLowerCase();
+      const phoneRaw = cleanString(body.phone, 40);
+      const phone = phoneRaw ? normalisePhone(phoneRaw) : '';
       if (!fullName) throw new HttpError(400, 'Student name is required.');
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'A valid email is required.');
+      if (!EMAIL_RE.test(email)) throw new HttpError(400, 'A valid email is required.');
+      if (phoneRaw && !phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number, or leave it empty.');
       if (findRegistrationByEmail(email)) throw new HttpError(409, 'A registration with this email already exists. Edit it instead.');
-      const studentId = nextStudentId();
-      const result = db.prepare(`
-        INSERT INTO registrations (
-          student_id, full_name, email, phone, university_type, university_name,
-          payment_ref, payment_proof_url, payment_status, source, notes, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)
-      `).run(
-        studentId, fullName, email, cleanString(body.phone, 40),
-        cleanString(body.university_type, 40) === 'internal' ? 'internal' : 'external',
-        cleanString(body.university_name, 200), cleanString(body.payment_ref, 120),
-        cleanString(body.payment_proof_url, 1000), cleanString(body.payment_status, 20) || 'pending',
-        cleanString(body.notes, 2000), nowIso()
-      );
-      const insertLink = db.prepare('INSERT OR IGNORE INTO student_events (student_id, event_id, event_title) VALUES (?, ?, ?)');
-      for (const eventId of (Array.isArray(body.selected_event_ids) ? body.selected_event_ids : []).map(v => int(v)).filter(Boolean)) {
-        const event = db.prepare('SELECT id, title FROM events WHERE id = ?').get(eventId);
-        if (event) insertLink.run(studentId, event.id, event.title);
-      }
-      return sendJson(res, 201, { success: true, id: Number(result.lastInsertRowid), student_id: studentId });
+      const eventIds = (Array.isArray(body.selected_event_ids) ? body.selected_event_ids : []).map(v => int(v)).filter(Boolean);
+      const created = transaction(() => {
+        const studentId = nextStudentId();
+        const result = db.prepare(`
+          INSERT INTO registrations (
+            student_id, full_name, email, phone, gender, university_type, university_name,
+            course, year_of_study, roll_number, city,
+            payment_ref, payment_proof_url, payment_status, source, notes, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)
+        `).run(
+          studentId, fullName, email, phone, cleanString(body.gender, 20), universityType(body.university_type),
+          cleanString(body.university_name, 200), cleanString(body.course, 120), cleanString(body.year_of_study, 40),
+          cleanString(body.roll_number, 60), cleanString(body.city, 80),
+          cleanString(body.payment_ref, 120), cleanString(body.payment_proof_url, 1000),
+          paymentState(body.payment_status), cleanString(body.notes, 2000), nowIso()
+        );
+        const insertLink = db.prepare('INSERT OR IGNORE INTO student_events (student_id, event_id, event_title) VALUES (?, ?, ?)');
+        const findEvent = db.prepare('SELECT id, title FROM events WHERE id = ?');
+        for (const eventId of eventIds) {
+          const event = findEvent.get(eventId);
+          if (event) insertLink.run(studentId, event.id, event.title);
+        }
+        return { id: Number(result.lastInsertRowid), studentId };
+      });
+      return sendJson(res, 201, { success: true, id: created.id, student_id: created.studentId });
     }
 
     const adminRegistration = pathname.match(/^\/api\/admin\/registrations\/(\d+)$/);
@@ -1330,40 +1320,57 @@ const server = http.createServer(async (req, res) => {
       if (!current) throw new HttpError(404, 'Registration not found.');
       if (method === 'PUT') {
         const body = await readBody(req);
-        db.prepare(`
-          UPDATE registrations SET full_name = ?, email = ?, phone = ?, university_type = ?, university_name = ?,
-            payment_ref = ?, payment_proof_url = ?, payment_status = ?, notes = ?, updated_at = ?
-          WHERE id = ?
-        `).run(
-          body.full_name !== undefined ? cleanString(body.full_name, 200) : current.full_name,
-          body.email !== undefined ? cleanString(body.email, 200).toLowerCase() : current.email,
-          body.phone !== undefined ? cleanString(body.phone, 40) : current.phone,
-          body.university_type !== undefined ? cleanString(body.university_type, 40) : current.university_type,
-          body.university_name !== undefined ? cleanString(body.university_name, 200) : current.university_name,
-          body.payment_ref !== undefined ? cleanString(body.payment_ref, 120) : current.payment_ref,
-          body.payment_proof_url !== undefined ? cleanString(body.payment_proof_url, 1000) : current.payment_proof_url,
-          body.payment_status !== undefined ? cleanString(body.payment_status, 20) : current.payment_status,
-          body.notes !== undefined ? cleanString(body.notes, 2000) : current.notes,
-          nowIso(), id
-        );
-        if (Array.isArray(body.selected_event_ids)) {
-          db.prepare('DELETE FROM student_events WHERE student_id = ?').run(current.student_id);
-          const insert = db.prepare('INSERT OR IGNORE INTO student_events (student_id, event_id, event_title) VALUES (?, ?, ?)');
-          for (const eventId of body.selected_event_ids.map(v => int(v)).filter(Boolean)) {
-            const event = db.prepare('SELECT id, title FROM events WHERE id = ?').get(eventId);
-            if (event) insert.run(current.student_id, event.id, event.title);
-          }
+        const pick = (key, max) => (body[key] !== undefined ? cleanString(body[key], max) : (current[key] || ''));
+        const email = body.email !== undefined ? cleanString(body.email, 200).toLowerCase() : current.email;
+        if (!EMAIL_RE.test(email)) throw new HttpError(400, 'A valid email is required.');
+        if (email !== String(current.email).toLowerCase()) {
+          const clash = db.prepare('SELECT id FROM registrations WHERE lower(email) = ? AND id <> ?').get(email, id);
+          if (clash) throw new HttpError(409, 'Another registration already uses this email.');
         }
+        let phone = current.phone || '';
+        if (body.phone !== undefined) {
+          const raw = cleanString(body.phone, 40);
+          phone = raw ? normalisePhone(raw) : '';
+          if (raw && !phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number, or leave it empty.');
+        }
+        const fullName = pick('full_name', 120);
+        if (!fullName) throw new HttpError(400, 'Student name is required.');
+        transaction(() => {
+          db.prepare(`
+            UPDATE registrations SET full_name = ?, email = ?, phone = ?, gender = ?, university_type = ?, university_name = ?,
+              course = ?, year_of_study = ?, roll_number = ?, city = ?,
+              payment_ref = ?, payment_proof_url = ?, payment_status = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+          `).run(
+            fullName, email, phone, pick('gender', 20),
+            body.university_type !== undefined ? universityType(body.university_type) : current.university_type,
+            pick('university_name', 200), pick('course', 120), pick('year_of_study', 40),
+            pick('roll_number', 60), pick('city', 80),
+            pick('payment_ref', 120), pick('payment_proof_url', 1000),
+            body.payment_status !== undefined ? paymentState(body.payment_status, current.payment_status) : current.payment_status,
+            pick('notes', 2000), nowIso(), id
+          );
+          if (Array.isArray(body.selected_event_ids)) {
+            db.prepare('DELETE FROM student_events WHERE student_id = ?').run(current.student_id);
+            const insert = db.prepare('INSERT OR IGNORE INTO student_events (student_id, event_id, event_title) VALUES (?, ?, ?)');
+            const findEvent = db.prepare('SELECT id, title FROM events WHERE id = ?');
+            for (const eventId of body.selected_event_ids.map(v => int(v)).filter(Boolean)) {
+              const event = findEvent.get(eventId);
+              if (event) insert.run(current.student_id, event.id, event.title);
+            }
+          }
+        });
         return sendJson(res, 200, { success: true });
       }
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM registrations WHERE id = ?').run(id);
-        db.prepare('DELETE FROM student_events WHERE student_id = ?').run(current.student_id);
+        transaction(() => {
+          db.prepare('DELETE FROM student_events WHERE student_id = ?').run(current.student_id);
+          db.prepare('DELETE FROM registrations WHERE id = ?').run(id);
+        });
         return sendJson(res, 200, { success: true });
       }
     }
 
-    /* ---------- admin stall registrations ---------- */
     if (pathname === '/api/admin/stall-registrations' && method === 'GET') {
       if (!requireAdmin(req, res)) return;
       return sendJson(res, 200, stallRegistrationData());
@@ -1420,15 +1427,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     /* ---------- Google Form import ---------- */
-    if (pathname === '/api/admin/import/google-form' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
-      const body = await readBody(req);
-      if (!body.csv) throw new HttpError(400, 'Upload the CSV exported from your Google Form responses sheet.');
-      const records = recordsFromCsv(String(body.csv));
-      const summary = importFormRecords(records, { verify: !!body.verify });
-      return sendJson(res, 200, { success: true, ...summary, total_rows: records.length });
-    }
-
     if (pathname === '/api/admin/import/stalls' && method === 'POST') {
       if (!requireAdmin(req, res)) return;
       const body = await readBody(req);
@@ -1440,7 +1438,7 @@ const server = http.createServer(async (req, res) => {
       let skipped = 0;
       const insert = db.prepare(`
         INSERT INTO stall_registrations (stall_id, team_name, full_name, email, phone, college, description, payment_ref, payment_proof_url, status, source, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'google-form', ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'csv-import', ?)
       `);
       for (const row of rows.slice(1)) {
         const get = key => (map[key] === undefined ? '' : row[map[key]] || '');
@@ -1474,6 +1472,7 @@ const server = http.createServer(async (req, res) => {
       const raw = Buffer.from(match ? match[2] : String(body.data || ''), 'base64');
       if (!raw.length) throw new HttpError(400, 'The image is empty.');
       if (raw.length > 5 * 1024 * 1024) throw new HttpError(413, 'Images must be 5 MB or smaller.');
+      if (!looksLikeImage(raw, mime)) throw new HttpError(400, 'That file is not a valid ' + allowed[mime].toUpperCase() + ' image.');
       const filename = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${allowed[mime]}`;
       fs.writeFileSync(path.join(UPLOAD_DIR, filename), raw);
       const url = `/uploads/${filename}`;
@@ -1553,7 +1552,13 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/admin' || pathname === '/admin/' || pathname === '/admin/index.html') {
       const adminPath = path.join(__dirname, 'public', 'admin.html');
       if (!fs.existsSync(adminPath)) throw new HttpError(404, 'Admin UI not found.');
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Frame-Options': 'DENY',
+        'X-Robots-Tag': 'noindex, nofollow',
+        ...SECURITY_HEADERS
+      });
       return fs.createReadStream(adminPath).pipe(res);
     }
 
@@ -1572,16 +1577,29 @@ const server = http.createServer(async (req, res) => {
     if (error instanceof HttpError) {
       return sendJson(res, error.status, { error: error.message, ...error.extra });
     }
-    console.error('[Server error]', error);
-    return sendJson(res, 500, { error: 'Internal server error.', detail: error.message });
+    console.error('[Server error]', method, pathname, error);
+    if (res.headersSent) return res.destroy();
+    return sendJson(res, 500, { error: 'Something went wrong on the server. Please try again.' });
   }
 });
 
-server.listen(PORT, () => {
-  console.log('=======================================================');
-  console.log(`Daksham API       : http://localhost:${PORT}`);
-  console.log(`Admin panel       : http://localhost:${PORT}/admin`);
-  console.log(`Public site       : ${PUBLIC_SITE_URL}`);
-  console.log('Default admin     : admin / admin123 (change it in Fest Settings)');
-  console.log('=======================================================');
-});
+/* Keep running if a request handler throws outside its try/catch. */
+process.on('unhandledRejection', err => console.error('[Unhandled rejection]', err));
+
+server.requestTimeout = 60 * 1000;
+server.headersTimeout = 30 * 1000;
+
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log('=======================================================');
+    console.log(`Daksham API       : http://localhost:${PORT}`);
+    console.log(`Admin panel       : http://localhost:${PORT}/admin`);
+    console.log(`Public site       : ${PUBLIC_SITE_URL}`);
+    if (usingDefaultPassword()) {
+      console.log(`WARNING           : admin still uses the default password "${DEFAULT_ADMIN_PASSWORD}". Change it in Fest Settings.`);
+    }
+    console.log('=======================================================');
+  });
+}
+
+module.exports = { server };

@@ -13,7 +13,7 @@ window.FEST_CONFIG = {
   apiBase: '',            // '' = same origin (proxied by serve.js)
   supabaseAnonKey: '',    // not needed by this backend
 
-  cacheSeconds: 0,        // admin changes show on the next page load
+  cacheSeconds: 30,       // reuse site data across page clicks for 30 s
   timezone: 'Asia/Kolkata',
 
   brand: { name: 'DAKSHAM', suffix: '3.AI' }

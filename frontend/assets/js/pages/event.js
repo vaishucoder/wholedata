@@ -47,11 +47,11 @@
     const skills = e.skills.length ? `<div class="block"><h2>Skills you’ll use</h2><ul class="skills">${e.skills.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
 
     const feeNote = s.registration_fee
-      ? `Entry fee ${esc(s.registration_fee)} covers ${esc(s.min_events)}–${esc(s.max_events)} events. Pay through the official form, then confirm your pass and pick ${esc(e.title)}.`
-      : `One entry fee covers ${esc(s.min_events)}–${esc(s.max_events)} events. Pay through the official form, then confirm your pass and pick ${esc(e.title)}.`;
+      ? `Entry fee ${esc(s.registration_fee)} covers ${esc(s.min_events)}–${esc(s.max_events)} events. Register on this website and pick ${esc(e.title)} as one of them.`
+      : `One entry fee covers ${esc(s.min_events)}–${esc(s.max_events)} events. Register on this website and pick ${esc(e.title)} as one of them.`;
     const cta = reg.k.startsWith('open')
-      ? `<a class="btn block" href="register.html?event=${encodeURIComponent(e.id)}">Register for the fest</a><p class="pass-note">${feeNote}</p>`
-      : `<span class="btn block" aria-disabled="true">${reg.k === 'soon' ? 'Opens soon' : 'Registration closed'}</span><p class="pass-note">${reg.k === 'soon' ? 'The form is not live yet. Check the Updates page.' : 'Contact a coordinator if you have a question.'}</p>`;
+      ? `<a class="btn block" href="${esc(F.safeUrl(e.registration_url) || `register.html?event=${encodeURIComponent(e.id)}`)}">Register for the fest</a><p class="pass-note">${feeNote}</p>`
+      : `<span class="btn block" aria-disabled="true">${reg.k === 'soon' ? 'Opens soon' : 'Registration closed'}</span><p class="pass-note">${reg.k === 'soon' ? 'Registration has not opened yet. Check the Updates page.' : 'Contact a coordinator if you have a question.'}</p>`;
 
     main.innerHTML = `<header class="phead g dots"><div class="in dhead">
         <div>

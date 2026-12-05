@@ -1,9 +1,7 @@
 'use strict';
 
-const crypto = require('node:crypto');
-
 /* Real Daksham 3.AI content from the organisers' brief.
-   Anything the organisers still need to supply (dates, venue, fees, form link,
+   Anything the organisers still need to supply (dates, venue, fees,
    contacts, stalls, schedule, sponsors, team) stays empty or clearly editable
    in the admin panel. */
 
@@ -31,7 +29,7 @@ const settings = {
   marquee: ['Trash to Cash', 'Cure or Myth', 'Style the Future', 'Markethon', 'Reel Rush', 'Three days', 'Five challenges'],
   faq: [
     { q: 'Who can take part?', a: 'The challenges are open to interested students from this university and other universities. Each event page lists whether you enter alone or as a team.' },
-    { q: 'How do I register?', a: 'Fill the official Google Form and pay the one-time fest entry fee. Then confirm on this portal, choose 3 to 5 events and receive your pass ID.' },
+    { q: 'How do I register?', a: 'Open the Register page on this website, fill in your details, choose 3 to 5 events and submit. You get your pass ID instantly. The organisers confirm the entry fee separately.' },
     { q: 'How many events can I choose?', a: 'Between 3 and 5 events. The same entry fee covers every selected event; there is no per-event fee.' },
     { q: 'Do I enter alone or in a team?', a: 'It depends on the event. Cure or Myth is for teams of three. Style the Future and Reel Rush are individual. Trash to Cash and Markethon accept individuals or teams.' },
     { q: 'Can I use AI tools?', a: 'In Markethon you may use AI for research, brainstorming and data interpretation, but you must verify the information and justify your recommendations. In Cure or Myth, AI assists the evaluation of answers and judges verify the final scores.' },
@@ -42,14 +40,11 @@ const settings = {
   contact_address: 'Main Campus, Your University',
   map_url: '',
   socials: [],
-  google_form_url: '',
   registration_fee: '₹250',
   min_events_per_student: '3',
   max_events_per_student: '5',
   registration_open: '1',
-  require_form_record: '0',
-  registration_instructions: 'Fill the official Google Form and complete the entry-fee payment. Save your transaction ID, then come back here to confirm your pass and choose 3 to 5 events.',
-  webhook_token: crypto.randomBytes(18).toString('hex')
+  registration_instructions: 'Fill in your details, choose 3 to 5 events and submit. Save the pass ID you receive and show it at the entry desk. The organisers will confirm your entry fee there.'
 };
 
 const categories = [

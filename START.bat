@@ -28,5 +28,6 @@ echo ========================================================
 echo Everything is running!
 echo Public Website:       http://localhost:8000/
 echo Admin Command Center: http://localhost:8000/admin
-echo Default Admin:        admin / admin123
+echo Default Admin:        admin / admin123  (change it in Fest Settings)
+echo Registration page:    http://localhost:8000/register.html
 echo ========================================================

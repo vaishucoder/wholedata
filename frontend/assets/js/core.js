@@ -289,11 +289,13 @@
   }
 
   /* boot: nav immediately, then data, then the page renders, then the footer. */
-  async function boot(page, render) {
+  /* opts.staticMain: the page ships its own markup in <main> (the register
+     form), so never replace it with loading or error screens. */
+  async function boot(page, render, opts = {}) {
     renderNav(page);
     const main = $('#main');
     let bundle = null;
-    const slow = setTimeout(() => {
+    const slow = opts.staticMain ? 0 : setTimeout(() => {
       main.innerHTML = `<section class="sec g"><div class="in">${stateBox({ glyph: '…', title: 'Waking the server', text: 'The fest server sleeps when nobody visits. Give it up to a minute to start — the page loads by itself.' })}</div></section>`;
     }, 3000);
     try {
@@ -302,12 +304,16 @@
       const s = bundle.settings;
       if (s.short_name) { $('#brand-name').textContent = s.short_name; $('#brand-suffix').textContent = s.edition || ''; }
       await render(bundle, main);
-             setTimeout(() => annPopup(bundle), 1100);
+      setTimeout(() => annPopup(bundle), 1100);
     } catch (err) {
       clearTimeout(slow);
       console.error(err);
-      main.innerHTML = `<section class="sec g"><div class="in">${stateBox({ glyph: '!', title: 'Server is starting up', text: 'The fest site is waking up or briefly offline. Wait a few seconds, then tap Try again — it usually opens on the second attempt.', action: '<button class="btn" type="button" id="retry">Try again</button>' })}</div></section>`;
-      $('#retry').addEventListener('click', () => location.reload());
+      if (opts.staticMain) {
+        if (!bundle) await render(null, main);
+      } else {
+        main.innerHTML = `<section class="sec g"><div class="in">${stateBox({ glyph: '!', title: 'Server is starting up', text: 'The fest site is waking up or briefly offline. Wait a few seconds, then tap Try again — it usually opens on the second attempt.', action: '<button class="btn" type="button" id="retry">Try again</button>' })}</div></section>`;
+        $('#retry').addEventListener('click', () => location.reload());
+      }
     }
     renderFooter(bundle);
     if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }

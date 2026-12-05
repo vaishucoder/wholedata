@@ -45,8 +45,22 @@
     throw lastErr;
   }
 
-  /* Local mode mirrors what Row Level Security does on the server: only published rows. */
-  function fromSeed() {
+  /* data/seed.js is only needed in local design mode, so it is loaded on demand
+     instead of being shipped with every page. */
+  function loadSeed() {
+    if (window.FEST_SEED) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const tag = document.createElement('script');
+      tag.src = 'data/seed.js';
+      tag.onload = resolve;
+      tag.onerror = () => reject(new Error('data/seed.js could not be loaded'));
+      document.head.appendChild(tag);
+    });
+  }
+
+  /* Local mode mirrors what the server does: only published rows. */
+  async function fromSeed() {
+    await loadSeed();
     const s = window.FEST_SEED;
     if (!s) throw new Error('data/seed.js is not loaded');
     const pub = rows => (rows || []).filter(r => !r.status || r.status === 'published');
@@ -121,7 +135,7 @@
   async function getBundle() {
     if (memo) return memo;
     memo = (async () => {
-      if (!LIVE) return normalise(fromSeed());
+      if (!LIVE) return normalise(await fromSeed());
       const cached = readCache();
       if (cached && Date.now() - cached.at < TTL) return normalise(cached.data);
       try {

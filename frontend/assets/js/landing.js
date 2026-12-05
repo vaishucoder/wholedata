@@ -272,15 +272,11 @@
     var min = Number(s.min_events), max = Number(s.max_events);
     if (fee) $('#fee').textContent = fee;
     if (min && max) $('#pass-range').textContent = 'covers ' + min + '–' + max + ' events';
-    var open = s.registration_open !== false && real(s.google_form_url);
+    var open = s.registration_open !== false;
     $('#reg-state').textContent = open
-      ? 'Registration is open — fill the form to reserve your pass.'
-      : (s.registration_open === false ? 'Registration is closed right now.' : 'Registration details are being finalised.');
-    if (real(s.google_form_url)) {
-      var fc = $('#form-cta');
-      fc.href = s.google_form_url;
-      fc.hidden = false;
-    }
+      ? 'Registration is open — register on this website and get your pass ID instantly.'
+      : 'Registration is closed right now.';
+    if (!open) $('#reg-cta').textContent = 'View registration details';
     if (min && max) $('#reg-sub').textContent = 'One pass covers the events you choose. Pick between ' + min + ' and ' + max + ' events when you register.';
 
     /* venue */

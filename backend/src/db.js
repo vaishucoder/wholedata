@@ -6,11 +6,22 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const seed = require('./seed.js');
 
-const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'fest.db');
-const db = new DatabaseSync(dbPath);
+/* DATA_DIR keeps the database and uploaded images together, so a host with a
+   persistent disk (Render, Railway, a VPS) can mount one folder and keep
+   everything across restarts and redeploys. */
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : '';
+if (DATA_DIR) fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const UPLOAD_DIR = path.join(__dirname, '..', 'public', 'uploads');
+const dbPath = process.env.DB_PATH || (DATA_DIR ? path.join(DATA_DIR, 'fest.db') : path.join(__dirname, '..', 'fest.db'));
+const db = new DatabaseSync(dbPath);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+
+const UPLOAD_DIR = process.env.UPLOAD_DIR
+  ? path.resolve(process.env.UPLOAD_DIR)
+  : (DATA_DIR ? path.join(DATA_DIR, 'uploads') : path.join(__dirname, '..', 'public', 'uploads'));
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const DEFAULT_ADMIN_PASSWORD = 'admin123';
 
 /* ---------- passwords ---------- */
 function hashPassword(password) {
@@ -307,7 +318,12 @@ function initDb() {
     ['registrations', 'payment_proof_url', 'TEXT'],
     ['registrations', 'source', "TEXT DEFAULT 'portal'"],
     ['registrations', 'notes', 'TEXT'],
-    ['registrations', 'updated_at', 'TEXT']
+    ['registrations', 'updated_at', 'TEXT'],
+    ['registrations', 'gender', 'TEXT'],
+    ['registrations', 'course', 'TEXT'],
+    ['registrations', 'year_of_study', 'TEXT'],
+    ['registrations', 'roll_number', 'TEXT'],
+    ['registrations', 'city', 'TEXT']
   ];
   for (const [table, name, definition] of upgrades) ensureColumn(table, name, definition);
 
@@ -318,6 +334,8 @@ function initDb() {
     CREATE INDEX IF NOT EXISTS idx_reg_email ON registrations(email);
     CREATE INDEX IF NOT EXISTS idx_reg_payment ON registrations(payment_ref);
     CREATE INDEX IF NOT EXISTS idx_student_events ON student_events(student_id);
+    CREATE INDEX IF NOT EXISTS idx_student_events_event ON student_events(event_id);
+    CREATE INDEX IF NOT EXISTS idx_reg_phone ON registrations(phone);
   `);
 
   /* The first folder shipped with an unrelated AURA demo database.
@@ -355,13 +373,31 @@ function initDb() {
   /* default admin */
   const admin = db.prepare("SELECT id FROM admins WHERE username = 'admin'").get();
   if (!admin) {
+    const fromEnv = String(process.env.ADMIN_PASSWORD || '');
     db.prepare('INSERT INTO admins (username, password_hash) VALUES (?, ?)')
-      .run('admin', hashPassword('admin123'));
-    console.log('[DB] Created admin account -> admin / admin123 (change it in Fest Settings)');
+      .run('admin', hashPassword(fromEnv || DEFAULT_ADMIN_PASSWORD));
+    console.log(fromEnv
+      ? '[DB] Created admin account "admin" with the password from ADMIN_PASSWORD.'
+      : `[DB] Created admin account -> admin / ${DEFAULT_ADMIN_PASSWORD}. Change it in Fest Settings before going live.`);
+  }
+
+  /* Registration now happens on the website itself. Drop the Google Form
+     settings and rewrite text that still tells students to use a form. */
+  db.prepare("DELETE FROM fest_settings WHERE key IN ('google_form_url', 'require_form_record', 'webhook_token')").run();
+  const current = getSettings();
+  if (/google form/i.test(String(current.registration_instructions || ''))) {
+    setSetting('registration_instructions', seed.settings.registration_instructions);
+  }
+  if (Array.isArray(current.faq)) {
+    const fixed = current.faq.map(item => (
+      item && /google form/i.test(String(item.a || '')) && /register/i.test(String(item.q || ''))
+        ? { ...item, a: seed.settings.faq.find(f => /register/i.test(f.q)).a }
+        : item
+    ));
+    if (JSON.stringify(fixed) !== JSON.stringify(current.faq)) setSetting('faq', fixed);
   }
 
   /* settings: merge defaults without overwriting existing choices */
-  const current = getSettings();
   for (const [key, value] of Object.entries(seed.settings)) {
     if (!(key in current)) setSetting(key, value);
   }
@@ -423,10 +459,26 @@ function nextStudentId() {
   return `DAKSHAM-${Date.now()}`;
 }
 
+/* Runs fn inside one SQLite transaction so a half-written registration can
+   never be left behind. */
+function transaction(fn) {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
+    throw err;
+  }
+}
+
 module.exports = {
   db,
   dbPath,
   UPLOAD_DIR,
+  DEFAULT_ADMIN_PASSWORD,
+  transaction,
   initDb,
   hashPassword,
   verifyPassword,

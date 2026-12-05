@@ -364,7 +364,7 @@ select.input{cursor:pointer}
     <div class="login-copy">
       <span class="mono">Fest operations · private access</span>
       <h1>Run the <span>whole fest</span> from one room.</h1>
-      <p>Publish events, stalls, announcements and the schedule. Import Google Form registrations and export every roster as an Excel workbook.</p>
+      <p>Publish events, stalls, announcements and the schedule. Review student registrations from the website and export every roster as an Excel workbook.</p>
     </div>
     <div class="login-foot">Daksham Organising Committee</div>
   </div>
@@ -462,7 +462,7 @@ select.input{cursor:pointer}
     stalls: ['Stall management', 'The stall directory and stall applications'],
     announcements: ['Announcements', 'Banner updates and popup notices'],
     schedule: ['Fest schedule', 'Day-wise running order and venues'],
-    registrations: ['Registrations', 'Google Form imports, passes and Excel exports'],
+    registrations: ['Registrations', 'Website registrations, passes and Excel exports'],
     media: ['Media library', 'Upload the images used across the public site'],
     partners: ['Sponsors & team', 'The people and partners shown on the site'],
     settings: ['Fest settings', 'Identity, dates, registration rules and admin access']
@@ -690,7 +690,8 @@ select.input{cursor:pointer}
   async function boot() {
     if (!token()) { showLogin(); return; }
     try {
-      await api('/api/admin/me');
+      const me = await api('/api/admin/me');
+      state.defaultPassword = !!me.default_password;
       showApp();
     } catch (err) {
       showLogin();
@@ -729,7 +730,8 @@ select.input{cursor:pointer}
     const recent = regs.slice(0, 6);
     const upcoming = slots.filter(s => s.starts_at && Date.parse(s.starts_at) >= Date.now()).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)).slice(0, 5);
     const checks = [
-      { ok: !!settings.google_form_url, title: 'Google Form connected', note: settings.google_form_url ? 'The public Register button opens the form.' : 'Add the official form URL in Fest Settings.', tab: 'settings' },
+      { ok: !state.defaultPassword, title: 'Admin password changed', note: state.defaultPassword ? 'You are still using the default password. Change it in Fest Settings now.' : 'The default password is no longer in use.', tab: 'settings' },
+      { ok: settings.registration_open === undefined || settings.registration_open === '1' || settings.registration_open === 1 || settings.registration_open === true, title: 'Registration open', note: 'Students register on the website’s Register page.', tab: 'settings' },
       { ok: stats.published_events >= 3, title: 'Events published', note: stats.published_events + ' of ' + stats.total_events + ' events are live on the site.', tab: 'events' },
       { ok: !!settings.start_date && !!settings.end_date, title: 'Fest dates set', note: settings.start_date ? 'The countdown and day tabs are driven by these dates.' : 'Set the start and end date in Fest Settings.', tab: 'settings' },
       { ok: stats.schedule_slots > 0, title: 'Schedule built', note: stats.schedule_slots ? stats.schedule_slots + ' activities on the running order.' : 'Add day-wise activities so the schedule appears.', tab: 'schedule' },
@@ -756,7 +758,7 @@ select.input{cursor:pointer}
         '</div></div></section>' +
         '<section class="card"><div class="card-h"><div><h2>Quick actions</h2><p>Common jobs, one click away</p></div></div><div class="card-b"><div class="quick">' +
           '<button type="button" data-action="event-new"><span class="qmark">01</span><span><b>Add an event</b><span>Title, rules, timings, venue</span></span></button>' +
-          '<button type="button" data-tab="registrations"><span class="qmark">02</span><span><b>Import Google Form</b><span>CSV to passes in seconds</span></span></button>' +
+          '<button type="button" data-tab="registrations"><span class="qmark">02</span><span><b>Student passes</b><span>Verify payments and export rosters</span></span></button>' +
           '<button type="button" data-action="ann-new"><span class="qmark">03</span><span><b>Post an announcement</b><span>Banner or popup notice</span></span></button>' +
           '<button type="button" data-action="slot-new"><span class="qmark">04</span><span><b>Add to schedule</b><span>Day, time and venue</span></span></button>' +
           '<button type="button" data-action="reg-new"><span class="qmark">05</span><span><b>Add a walk-in</b><span>Manual registration entry</span></span></button>' +
@@ -767,7 +769,7 @@ select.input{cursor:pointer}
       '<section class="card"><div class="card-h"><div><h2>Latest registrations</h2><p>Newest students in the pool</p></div><button class="btn ghost sm" type="button" data-tab="registrations">View all</button></div>' +
         (recent.length ? '<div class="table-wrap" style="border:0"><table style="min-width:680px"><thead><tr><th>Pass</th><th>Student</th><th>University</th><th>Events</th><th>Payment</th><th>Registered</th></tr></thead><tbody>' +
           recent.map(r => '<tr><td class="mono">' + esc(r.student_id) + '</td><td><div class="row-title">' + esc(r.full_name) + '</div><div class="row-sub">' + esc(r.email) + '</div></td><td>' + esc(r.university_name || '—') + '<div class="row-sub">' + esc(r.university_type) + '</div></td><td><span class="chip">' + r.selected_events.length + ' selected</span></td><td>' + paymentBadge(r.payment_status) + '</td><td class="tiny">' + esc(fmtDate(r.created_at)) + '</td></tr>').join('') +
-        '</tbody></table></div>' : '<div class="empty"><b>No registrations yet</b>Import the Google Form CSV or add a walk-in to create the first pass.<button class="btn" type="button" data-tab="registrations">Open registrations</button></div>') +
+        '</tbody></table></div>' : '<div class="empty"><b>No registrations yet</b>Students appear here as soon as they register on the website.<button class="btn" type="button" data-tab="registrations">Open registrations</button></div>') +
       '</section>' +
       '<div class="section-gap"></div>' +
       '<div class="grid two">' +
@@ -868,7 +870,7 @@ select.input{cursor:pointer}
       '<fieldset class="form-section"><h3>Entry and registration</h3><div class="grid2">' +
         field('Entry fee note', 'entry_fee', ev.entry_fee, { placeholder: 'Included in fest pass' }) +
         field('Prize', 'prize', ev.prize, { placeholder: 'Winner title + keep your sales' }) +
-        field('Registration link', 'registration_url', ev.registration_url_raw || '', { placeholder: 'Defaults to the fest Google Form', hint: 'Leave empty to use the main Google Form.' }) +
+        field('Registration link', 'registration_url', ev.registration_url_raw || '', { placeholder: 'Leave empty to use the website registration page', hint: 'Only fill this if the event uses its own external sign-up link.' }) +
         field('Registration deadline', 'registration_deadline', toLocalInput(ev.registration_deadline), { type: 'datetime-local' }) +
         '<div class="span2">' + checkField('Registration open', 'registration_open', ev.registration_open_raw === undefined ? true : ev.registration_open_raw, 'Shows the Register button on this event.') + '</div>' +      '</div></fieldset>' +
       '<fieldset class="form-section"><h3>Content depth</h3><div class="grid2">' +
@@ -935,7 +937,7 @@ select.input{cursor:pointer}
       '<div class="page-head"><div><h2>Stall applications</h2><p>' + apps.length + ' application(s) · stall holders and teams</p></div><div class="page-actions"><button class="btn ghost" type="button" data-action="import-stalls">Import CSV</button><button class="btn ghost" type="button" data-action="download" data-path="/api/admin/export/stall-registrations.xlsx" data-name="Stall-Registrations.xlsx">Export applications</button><button class="btn" type="button" data-action="stall-app-new">+ Add application</button></div></div>' +
       (apps.length ? '<div class="table-wrap"><table><thead><tr><th>Stall / team</th><th>Contact</th><th>College</th><th>Payment ref</th><th>Status</th><th>Source</th><th class="r">Actions</th></tr></thead><tbody>' +
         apps.map(a => '<tr><td><div class="row-title">' + esc(a.stall_name || a.team_name || 'Unassigned') + '</div><div class="row-sub">' + esc(a.team_name && a.stall_name ? a.team_name : '') + (a.stall_number ? ' · Stall ' + esc(a.stall_number) : '') + '</div></td><td><div class="row-title">' + esc(a.full_name) + '</div><div class="row-sub">' + esc([a.email, a.phone].filter(Boolean).join(' · ') || '—') + '</div></td><td>' + esc(a.college || '—') + '</td><td>' + esc(a.payment_ref || '—') + '</td><td><select class="input" style="padding:5px 7px;font-size:11px;width:auto" data-stall-status="' + a.id + '">' + ['pending', 'verified', 'rejected'].map(s => '<option value="' + s + '"' + (a.status === s ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') + '</select></td><td class="tiny">' + esc(a.source || '—') + '</td><td class="r"><button class="btn danger" type="button" data-action="stall-app-delete" data-id="' + a.id + '">Delete</button></td></tr>').join('') +
-        '</tbody></table></div>' : '<div class="card"><div class="empty"><b>No stall applications yet</b>Import the stall Google Form CSV or add an application manually.<button class="btn" type="button" data-action="import-stalls" style="margin-left:8px">Import CSV</button></div></div>');
+        '</tbody></table></div>' : '<div class="card"><div class="empty"><b>No stall applications yet</b>Import a CSV of applications or add one manually.<button class="btn" type="button" data-action="import-stalls" style="margin-left:8px">Import CSV</button></div></div>');
   }
   function stallForm(s) {
     const st = s || {};
@@ -1099,14 +1101,14 @@ select.input{cursor:pointer}
     state.registrations = regs; state.events = events; state.settings = settings;
     const totalEvents = events.length;
     view.innerHTML =
-      '<div class="page-head"><div><h2>Student passes</h2><p>' + regs.length + ' registered · ' + stats.verified_registrations + ' verified · ' + stats.pending_registrations + ' pending</p></div><div class="page-actions"><button class="btn ghost" type="button" data-action="import-form">Import Google Form</button><button class="btn ghost" type="button" data-action="reg-new">+ Manual entry</button><button class="btn" type="button" data-action="download" data-path="/api/admin/export/all.xlsx" data-name="Daksham-Master.xlsx">Excel master</button></div></div>' +
+      '<div class="page-head"><div><h2>Student passes</h2><p>' + regs.length + ' registered · ' + stats.verified_registrations + ' verified · ' + stats.pending_registrations + ' pending</p></div><div class="page-actions"><button class="btn ghost" type="button" data-action="reg-new">+ Manual entry</button><button class="btn" type="button" data-action="download" data-path="/api/admin/export/all.xlsx" data-name="Daksham-Master.xlsx">Excel master</button></div></div>' +
       '<div class="grid four" style="margin-bottom:16px">' +
-        statCard('Total passes', stats.total_registrations, 'Google Form + manual', 'tone-ok') +
+        statCard('Total passes', stats.total_registrations, 'Website + manual', 'tone-ok') +
         statCard('Verified', stats.verified_registrations, 'Payment checked', 'tone-info') +
         statCard('Pending', stats.pending_registrations, 'Awaiting verification', 'tone-warn') +
         statCard('Colleges', stats.internal_students + ' / ' + stats.external_students, 'Internal / external', '') +
       '</div>' +
-      '<div class="toolbar"><input type="search" id="regSearch" placeholder="Search name, email, pass ID, transaction…"><select id="regStatus"><option value="">All payment states</option><option value="verified">Verified</option><option value="pending">Pending</option><option value="rejected">Rejected</option></select><select id="regType"><option value="">All universities</option><option value="internal">Internal</option><option value="external">External</option></select><select id="regEvent"><option value="">All events</option>' + events.map(e => '<option value="' + e.id + '">' + esc(e.title) + '</option>').join('') + '</select><span class="spacer"></span><span class="tiny" id="regCount"></span></div>' +
+      '<div class="toolbar"><input type="search" id="regSearch" placeholder="Search name, email, phone, pass ID, college…"><select id="regStatus"><option value="">All payment states</option><option value="verified">Verified</option><option value="pending">Pending</option><option value="rejected">Rejected</option></select><select id="regType"><option value="">All universities</option><option value="internal">Internal</option><option value="external">External</option></select><select id="regEvent"><option value="">All events</option>' + events.map(e => '<option value="' + e.id + '">' + esc(e.title) + '</option>').join('') + '</select><span class="spacer"></span><span class="tiny" id="regCount"></span></div>' +
       '<div class="table-wrap"><table><thead><tr><th>Pass ID</th><th>Student</th><th>University</th><th>Selected events</th><th>Payment</th><th>Source</th><th>Registered</th><th class="r">Actions</th></tr></thead><tbody id="regBody"></tbody></table></div>' +
       '<div class="section-gap"></div>' +
       '<div class="grid two"><section class="card"><div class="card-h"><div><h2>Export rosters</h2><p>Students grouped per event for attendance and judging</p></div><button class="btn ghost sm" type="button" data-action="download" data-path="/api/admin/export/events-participation.xlsx" data-name="Event-Participation.xlsx">All events</button></div><div class="card-b"><div class="export-grid">' +
@@ -1137,17 +1139,17 @@ select.input{cursor:pointer}
       $('#regCount').textContent = shown + ' shown';
     };
     if (!regs.length) {
-      body.innerHTML = '<tr><td colspan="8"><div class="empty"><b>No student passes yet</b>Import the Google Form CSV, or add a walk-in manually. Students can also confirm their pass on the registration page after paying.<button class="btn" type="button" data-action="import-form">Import Google Form CSV</button></div></td></tr>';
+      body.innerHTML = '<tr><td colspan="8"><div class="empty"><b>No student passes yet</b>Students appear here as soon as they register on the website. You can also add a walk-in manually.<button class="btn" type="button" data-action="reg-new">+ Manual entry</button></div></td></tr>';
     } else {
       body.innerHTML = regs.map(r => {
         const evIds = r.selected_events.map(e => e.id);
         const evTitles = r.selected_events.map(e => e.title);
-        return '<tr data-search="' + attr([r.student_id, r.full_name, r.email, r.phone, r.university_name, r.payment_ref, r.source, evTitles.join(' ')].join(' ').toLowerCase()) + '" data-status="' + attr(r.payment_status) + '" data-type="' + attr(r.university_type) + '" data-events="' + attr(evIds.join(',')) + '">' +
+        return '<tr data-search="' + attr([r.student_id, r.full_name, r.email, r.phone, r.university_name, r.course, r.roll_number, r.city, r.payment_ref, r.source, evTitles.join(' ')].join(' ').toLowerCase()) + '" data-status="' + attr(r.payment_status) + '" data-type="' + attr(r.university_type) + '" data-events="' + attr(evIds.join(',')) + '">' +
           '<td class="mono">' + esc(r.student_id) + '</td>' +
           '<td><div class="row-title">' + esc(r.full_name) + '</div><div class="row-sub">' + esc(r.email) + (r.phone ? ' · ' + esc(r.phone) : '') + '</div></td>' +
-          '<td>' + esc(r.university_name || '—') + '<div class="row-sub">' + esc(r.university_type) + '</div></td>' +
+          '<td>' + esc(r.university_name || '—') + '<div class="row-sub">' + esc([r.course, r.year_of_study, r.university_type].filter(Boolean).join(' · ')) + '</div></td>' +
           '<td><div class="chips">' + (evTitles.length ? evTitles.map(t => '<span class="chip">' + esc(t) + '</span>').join('') : '<span class="tiny">No events selected</span>') + '</div></td>' +
-          '<td><select class="input" style="padding:5px 7px;font-size:11px;width:auto" data-payment-status="' + r.id + '">' + ['pending', 'verified', 'rejected'].map(s => '<option value="' + s + '"' + (String(r.payment_status).toLowerCase() === s ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') + '</select><div class="row-sub">' + esc(r.payment_ref || 'No transaction ID') + '</div></td>' +
+          '<td><select class="input" style="padding:5px 7px;font-size:11px;width:auto" data-payment-status="' + r.id + '">' + ['pending', 'verified', 'rejected'].map(s => '<option value="' + s + '"' + (String(r.payment_status).toLowerCase() === s ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') + '</select><div class="row-sub">' + esc(r.payment_ref || 'No payment ref') + '</div></td>' +
           '<td class="tiny">' + esc(r.source || '—') + '</td>' +
           '<td class="tiny">' + esc(fmtDate(r.created_at)) + '</td>' +
           '<td class="r"><div class="cell-actions"><a class="btn ghost" href="' + attr(publicBase() + '/register.html?pass=' + encodeURIComponent(r.student_id)) + '" target="_blank" rel="noopener noreferrer">Pass</a><button class="btn ghost" type="button" data-action="reg-edit" data-id="' + r.id + '">Edit</button><button class="btn danger" type="button" data-action="reg-delete" data-id="' + r.id + '" data-title="' + attr(r.full_name) + '">Delete</button></div></td></tr>';
@@ -1160,18 +1162,25 @@ select.input{cursor:pointer}
     apply();
   }
   function safe(v) { return String(v || 'event').replace(/[^a-z0-9_-]+/gi, '-'); }
+  const GENDER_OPTIONS = [{ value: '', label: '—' }, { value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }, { value: 'other', label: 'Other' }, { value: 'prefer-not', label: 'Prefer not to say' }];
+  const YEAR_OPTIONS = [{ value: '', label: '—' }, '1st year', '2nd year', '3rd year', '4th year', '5th year', 'Postgraduate', 'PhD', 'Other'].map(v => typeof v === 'string' ? { value: v, label: v } : v);
   function regForm(r, events) {
     const x = r || {};
     const selected = new Set((x.selected_events || []).map(e => Number(e.id)));
     return '<form id="regForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(x.id || '') + '"><div class="grid2">' +
       field('Full name', 'full_name', x.full_name, { required: true }) +
       field('Email', 'email', x.email, { type: 'email', required: true }) +
-      field('Phone', 'phone', x.phone) +
+      field('Phone', 'phone', x.phone, { placeholder: '10-digit mobile' }) +
+      selectField('Gender', 'gender', GENDER_OPTIONS, x.gender || '') +
       selectField('University type', 'university_type', [{ value: 'internal', label: 'Internal · our university' }, { value: 'external', label: 'External · other university' }], x.university_type || 'external') +
-      field('University / college', 'university_name', x.university_name, { span: 'span2' }) +
+      field('University / college', 'university_name', x.university_name) +
+      field('Course', 'course', x.course, { placeholder: 'B.Tech CSE, BBA…' }) +
+      selectField('Year of study', 'year_of_study', YEAR_OPTIONS, x.year_of_study || '') +
+      field('Roll / enrolment no.', 'roll_number', x.roll_number) +
+      field('City', 'city', x.city) +
       field('Payment reference', 'payment_ref', x.payment_ref, { placeholder: 'Transaction ID / UTR' }) +
       selectField('Payment status', 'payment_status', [{ value: 'pending', label: 'Pending' }, { value: 'verified', label: 'Verified' }, { value: 'rejected', label: 'Rejected' }], x.payment_status || 'pending') +
-      field('Payment proof URL', 'payment_proof_url', x.payment_proof_url, { span: 'span2', placeholder: 'Google Drive screenshot link' }) +
+      field('Payment proof URL', 'payment_proof_url', x.payment_proof_url, { span: 'span2', placeholder: 'Link to a receipt or screenshot (optional)' }) +
       '<div class="span2"><div class="field"><span class="field-label">Events enrolled <small>' + selected.size + ' selected</small></span><div class="check-grid">' +
         (events || []).map(e => '<label class="checkline"><input type="checkbox" name="selected_event_ids" value="' + e.id + '"' + (selected.has(Number(e.id)) ? ' checked' : '') + '><span><b>' + esc(e.title) + '</b><small>' + esc(e.category_name || e.category) + '</small></span></label>').join('') +
       '</div></div></div>' +
@@ -1182,51 +1191,23 @@ select.input{cursor:pointer}
     const events = state.events && state.events.length ? state.events : await api('/api/admin/events');
     const r = id ? (state.registrations || []).find(x => Number(x.id) === Number(id)) : null;
     if (id && !r) { toast('Registration not found.', 'error'); return; }
-    openModal(id ? 'Edit student pass' : 'Manual registration', id ? r.student_id : 'Add a walk-in or a student whose form is missing.', regForm(r, events), true);
+    openModal(id ? 'Edit student pass' : 'Manual registration', id ? r.student_id : 'Add a walk-in student.', regForm(r, events), true);
   }
   async function saveReg(form) {
     const id = fv(form, 'id');
     const ids = $$('input[name="selected_event_ids"]:checked', form).map(el => Number(el.value));
     const body = {
-      full_name: fv(form, 'full_name'), email: fv(form, 'email'), phone: fv(form, 'phone'),
+      full_name: fv(form, 'full_name'), email: fv(form, 'email'), phone: fv(form, 'phone'), gender: fv(form, 'gender'),
       university_type: fv(form, 'university_type'), university_name: fv(form, 'university_name'),
+      course: fv(form, 'course'), year_of_study: fv(form, 'year_of_study'), roll_number: fv(form, 'roll_number'), city: fv(form, 'city'),
       payment_ref: fv(form, 'payment_ref'), payment_proof_url: fv(form, 'payment_proof_url'),
       payment_status: fv(form, 'payment_status'), notes: fv(form, 'notes'), selected_event_ids: ids
     };
     await api(id ? '/api/admin/registrations/' + id : '/api/admin/registrations', { method: id ? 'PUT' : 'POST', body });
     closeModal(); toast(id ? 'Student pass updated.' : 'Student pass created.'); renderRegistrations();
   }
-  async function openImportForm() {
-    const settings = state.settings || await api('/api/admin/settings');
-    const webhook = location.origin + '/api/webhooks/google-form?token=' + (settings.webhook_token || '');
-    openModal('Import Google Form responses', 'Turn the Google Sheet into portal passes and event rosters.', '<div class="stack">' +
-      '<div class="form-note"><b>How to export:</b> open the Google Form → Responses → link to Sheets → in Sheets choose File → Download → Comma-separated values (.csv). Upload that file below. The importer recognises columns such as Email Address, Full Name, Phone Number, Student Type, College/University Name, Transaction ID and Payment Screenshot.</div>' +
-      '<form id="importForm"><div class="field"><label for="csvFile">CSV file <small>or paste the rows below</small></label><input class="input" id="csvFile" type="file" accept=".csv,text/csv,text/plain"><textarea class="input" name="csv" id="importCsv" rows="9" placeholder="Timestamp,Email Address,Full Name,Phone Number,Student Type,College/University Name,Transaction ID,Payment Screenshot&#10;…" style="margin-top:8px"></textarea></div>' +
-      '<label class="checkline"><input type="checkbox" name="verify"><span><b>Mark imported payments as verified</b><small>Use this only after checking the transaction IDs and screenshots.</small></span></label>' +
-      '<div id="importResult"></div>' +
-      '<div class="form-actions"><button class="btn ghost" type="button" data-action="close-modal">Close</button><button class="btn" type="submit">Import responses</button></div></form>' +
-      '<div class="form-section"><h3>Live webhook (optional)</h3><p class="help">If you want new Google Form responses to appear automatically, add an Apps Script trigger that POSTs each response as JSON to this URL. The token is secret.</p><div class="token-box" style="margin-top:8px"><code id="hookUrl">' + esc(webhook) + '</code><button class="btn ghost sm" type="button" data-action="copy-text" data-text="' + attr(webhook) + '">Copy</button></div><div class="row" style="margin-top:8px"><button class="btn ghost sm" type="button" data-action="rotate-webhook">New token</button><span class="tiny">Rotating the token breaks any existing automation until you update it.</span></div></div>' +
-      '</div>');
-    const file = $('#csvFile');
-    file.addEventListener('change', () => {
-      const f = file.files && file.files[0];
-      if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => { $('#importCsv').value = String(reader.result || ''); toast('CSV loaded. Review it, then import.', 'info'); };
-      reader.readAsText(f);
-    });
-  }
-  async function saveImport(form) {
-    const csv = fv(form, 'csv');
-    if (!csv) throw new Error('Upload a CSV or paste the rows first.');
-    const result = await api('/api/admin/import/google-form', { method: 'POST', body: { csv, verify: fc(form, 'verify') } });
-    const box = $('#importResult');
-    if (box) box.innerHTML = '<div class="form-note" style="background:var(--ok-bg);border-color:var(--ok);color:var(--ok)"><b>Import complete.</b> ' + result.imported + ' new, ' + result.updated + ' updated, ' + result.skipped + ' skipped.' + (result.errors && result.errors.length ? '<br>' + result.errors.map(esc).join('<br>') : '') + '</div>';
-    toast('Imported ' + result.imported + ' new and updated ' + result.updated + ' registration(s).');
-    renderRegistrations();
-  }
   async function openImportStalls() {
-    openModal('Import stall applications', 'Bring the stall Google Form responses into the portal.', '<form id="stallImportForm"><div class="field"><label for="stallCsvFile">CSV file</label><input class="input" id="stallCsvFile" type="file" accept=".csv,text/csv,text/plain"><textarea class="input" name="csv" id="stallImportCsv" rows="9" placeholder="Stall name,Contact person,Email,Phone,College,Transaction ID,Screenshot…" style="margin-top:8px"></textarea></div><label class="checkline"><input type="checkbox" name="verify"><span><b>Mark applications as verified</b><small>Only after checking payment.</small></span></label><div class="form-actions"><button class="btn ghost" type="button" data-action="close-modal">Cancel</button><button class="btn" type="submit">Import applications</button></div></form>');
+    openModal('Import stall applications', 'Bring stall applications in from a CSV file.', '<form id="stallImportForm"><div class="field"><label for="stallCsvFile">CSV file</label><input class="input" id="stallCsvFile" type="file" accept=".csv,text/csv,text/plain"><textarea class="input" name="csv" id="stallImportCsv" rows="9" placeholder="Stall name,Contact person,Email,Phone,College,Transaction ID,Screenshot…" style="margin-top:8px"></textarea></div><label class="checkline"><input type="checkbox" name="verify"><span><b>Mark applications as verified</b><small>Only after checking payment.</small></span></label><div class="form-actions"><button class="btn ghost" type="button" data-action="close-modal">Cancel</button><button class="btn" type="submit">Import applications</button></div></form>');
     const file = $('#stallCsvFile');
     file.addEventListener('change', () => {
       const f = file.files && file.files[0]; if (!f) return;
@@ -1322,7 +1303,6 @@ select.input{cursor:pointer}
   async function renderSettings() {
     const s = await api('/api/admin/settings');
     state.settings = s;
-    const webhook = location.origin + '/api/webhooks/google-form?token=' + (s.webhook_token || '');
     view.innerHTML = '<div class="settings-grid"><div class="stack">' +
       '<form id="settingsForm"><section class="card"><div class="card-h"><div><h2>Fest identity</h2><p>The words that brand the whole site</p></div></div><div class="card-b"><div class="grid2">' +
         field('Short name', 'short_name', s.short_name, { hint: 'Used in navigation and page titles' }) +
@@ -1342,13 +1322,11 @@ select.input{cursor:pointer}
         field('Poster stamp', 'poster_stamp', s.poster_stamp, { placeholder: 'Five challenges' }) +
         field('Prize pool', 'prize_pool', s.prize_pool, { placeholder: '₹50,000' }) +
       '</div></div></section>' +
-      '<section class="card"><div class="card-h"><div><h2>Registration</h2><p>Google Form, entry fee and event selection rules</p></div></div><div class="card-b"><div class="grid2">' +
-        field('Google Form URL', 'google_form_url', s.google_form_url, { span: 'span2', placeholder: 'https://docs.google.com/forms/d/e/…/viewform', hint: 'The public Register button, event Register buttons and registration page use this link.' }) +
+      '<section class="card"><div class="card-h"><div><h2>Registration</h2><p>Website registration, entry fee and event selection rules</p></div></div><div class="card-b"><div class="grid2">' +
         field('Entry fee', 'registration_fee', s.registration_fee, { placeholder: '₹250', hint: 'Shown on the homepage, event pages and registration page. Change it any time.' }) +
         field('Minimum events', 'min_events_per_student', s.min_events_per_student, { type: 'number', min: 1 }) +
         field('Maximum events', 'max_events_per_student', s.max_events_per_student, { type: 'number', min: 1 }) +
-        '<div class="span2">' + checkField('Registration open', 'registration_open', s.registration_open === undefined ? true : (s.registration_open === '1' || s.registration_open === 1 || s.registration_open === true), 'Turn off to close the portal confirmation step.') + '</div>' +
-        '<div class="span2">' + checkField('Require a Google Form record before confirming a pass', 'require_form_record', s.require_form_record === '1' || s.require_form_record === 1 || s.require_form_record === true, 'When on, students can only confirm after their form response has been imported or received by webhook.') + '</div>' +
+        '<div class="span2">' + checkField('Registration open', 'registration_open', s.registration_open === undefined ? true : (s.registration_open === '1' || s.registration_open === 1 || s.registration_open === true), 'Turn off to stop new registrations on the website.') + '</div>' +
         textarea('Registration instructions', 'registration_instructions', s.registration_instructions, { rows: 4, span: 'span2' }) +
       '</div></div></section>' +
       '<section class="card"><div class="card-h"><div><h2>Contact &amp; content</h2><p>About page, footer and homepage details</p></div></div><div class="card-b"><div class="grid2">' +
@@ -1364,10 +1342,9 @@ select.input{cursor:pointer}
       '</div><aside class="settings-side">' +
       '<section class="card"><div class="card-h"><div><h2>Admin password</h2><p>Change the default login</p></div></div><div class="card-b"><form id="passwordForm"><div class="stack" style="gap:11px">' +
         field('Current password', 'current_password', '', { type: 'password', required: true }) +
-        field('New password', 'new_password', '', { type: 'password', required: true, hint: 'At least 6 characters' }) +
+        field('New password', 'new_password', '', { type: 'password', required: true, hint: 'At least 8 characters' }) +
         field('Confirm new password', 'confirm_password', '', { type: 'password', required: true }) +
         '<button class="btn block" type="submit">Update password</button></div></form></div></section>' +
-      '<section class="card"><div class="card-h"><div><h2>Google Form webhook</h2><p>Optional instant imports</p></div></div><div class="card-b"><p class="help">Point your Apps Script or automation at this endpoint. Rotate the token if it leaks.</p><div class="token-box" style="margin-top:9px"><code>' + esc(webhook) + '</code></div><div class="row" style="margin-top:9px"><button class="btn ghost sm" type="button" data-action="copy-text" data-text="' + attr(webhook) + '">Copy URL</button><button class="btn ghost sm" type="button" data-action="rotate-webhook">Rotate token</button></div></div></section>' +
       '<section class="card"><div class="card-h"><div><h2>Quick links</h2><p>See your changes</p></div></div><div class="card-b"><div class="stack" style="gap:8px">' +
         '<a class="btn ghost block" href="' + attr(publicBase()) + '" target="_blank" rel="noopener noreferrer">Public homepage ↗</a>' +
         '<a class="btn ghost block" href="' + attr(publicBase()) + '/register.html" target="_blank" rel="noopener noreferrer">Registration page ↗</a>' +
@@ -1394,10 +1371,9 @@ select.input{cursor:pointer}
       college_name: fv(form, 'college_name'), org_name: fv(form, 'org_name'),
       start_date: fv(form, 'start_date'), end_date: fv(form, 'end_date'), venue: fv(form, 'venue'),
       entry_note: fv(form, 'entry_note'), poster_stamp: fv(form, 'poster_stamp'), prize_pool: fv(form, 'prize_pool'),
-      google_form_url: fv(form, 'google_form_url'), registration_fee: fv(form, 'registration_fee'),
+      registration_fee: fv(form, 'registration_fee'),
       min_events_per_student: fv(form, 'min_events_per_student'), max_events_per_student: fv(form, 'max_events_per_student'),
       registration_open: fc(form, 'registration_open') ? '1' : '0',
-      require_form_record: fc(form, 'require_form_record') ? '1' : '0',
       registration_instructions: fv(form, 'registration_instructions'),
       contact_email: fv(form, 'contact_email'), contact_phone: fv(form, 'contact_phone'), contact_address: fv(form, 'contact_address'),
       map_url: fv(form, 'map_url'), marquee: lines(fv(form, 'marquee')), faq, socials, about_panels: aboutPanels
@@ -1495,17 +1471,6 @@ select.input{cursor:pointer}
       if (!confirm('Delete the pass for “' + btn.dataset.title + '”? Their event selections will also be removed.')) return;
       await api('/api/admin/registrations/' + btn.dataset.id, { method: 'DELETE' }); toast('Student pass deleted.'); renderRegistrations();
     },
-    'import-form': () => openImportForm(),
-    'rotate-webhook': async () => {
-      if (!confirm('Generate a new webhook token? Existing automations will stop working until updated.')) return;
-      const result = await api('/api/admin/webhook-token', { method: 'POST' });
-      toast('New webhook token generated.');
-      const url = location.origin + '/api/webhooks/google-form?token=' + result.webhook_token;
-      const boxes = $$('.token-box code'); boxes.forEach(b => { if (b.textContent.includes('/api/webhooks/google-form')) b.textContent = url; });
-      const copy = $('[data-action="copy-text"][data-text*="/api/webhooks/google-form"]');
-      if (copy) copy.dataset.text = url;
-      if (state.settings) state.settings.webhook_token = result.webhook_token;
-    },
     'media-delete': async btn => {
       if (!confirm('Delete this image? Any content using its URL will show a broken image.')) return;
       await api('/api/admin/media/' + btn.dataset.id, { method: 'DELETE' }); toast('Image deleted.'); renderMedia();
@@ -1530,8 +1495,10 @@ select.input{cursor:pointer}
       const username = fv(form, 'username'); const password = fv(form, 'password');
       const result = await api('/api/admin/login', { method: 'POST', body: { username, password } });
       localStorage.setItem(TOKEN_KEY, result.token);
+      state.defaultPassword = !!result.default_password;
       toast('Welcome back.');
       showApp();
+      if (state.defaultPassword) toast('You are using the default password. Change it in Fest Settings before the fest goes live.', 'error');
     },
     eventForm: saveEvent,
     stallForm: saveStall,
@@ -1547,7 +1514,6 @@ select.input{cursor:pointer}
     annForm: saveAnn,
     slotForm: saveSlot,
     regForm: saveReg,
-    importForm: saveImport,
     stallImportForm: async form => {
       const csv = fv(form, 'csv');
       if (!csv) throw new Error('Upload a CSV first.');
@@ -1573,9 +1539,10 @@ select.input{cursor:pointer}
       const current = fv(form, 'current_password');
       const next = fv(form, 'new_password');
       if (next !== fv(form, 'confirm_password')) throw new Error('The new passwords do not match.');
-      if (next.length < 6) throw new Error('Use at least 6 characters.');
-      await api('/api/admin/password', { method: 'POST', body: { current_password: current, new_password: next } });
-      form.reset(); toast('Password updated.');
+      if (next.length < 8) throw new Error('Use at least 8 characters.');
+      const result = await api('/api/admin/password', { method: 'POST', body: { current_password: current, new_password: next } });
+      state.defaultPassword = false;
+      form.reset(); toast(result.message || 'Password updated.');
     }
   };
 

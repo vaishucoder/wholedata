@@ -1,7 +1,7 @@
 /* =====================================================================
    SEED DATA: DAKSHAM 3.AI
    Event content (names, themes, rounds, rules, judging, skills) comes from
-   the organisers' event brief in theme/events.
+   the organisers' event brief in theme/event-briefs.txt.
 
    STILL PLACEHOLDER. Not in the brief, so replace before launch:
      - fest dates (starts_at / ends_at), venue, college name, contact details, socials

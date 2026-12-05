@@ -1,0 +1,19 @@
+# Runtime data: never commit student records or uploads
+*.db
+*.db-shm
+*.db-wal
+*.legacy-backup.db
+backend/public/uploads/
+/data/
+/backend/data/
+
+# Dependencies and local config
+node_modules/
+.env
+.env.*
+.vercel/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/

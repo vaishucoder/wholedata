@@ -1,130 +1,80 @@
-# 🎪 AURA Fest Portal - Dynamic Backend & Admin Command Center
+# DAKSHAM fest backend
 
-A full-fledged, zero-dependency, production-ready backend designed specifically for college and university fest portals. Features automated dynamic homepage behavior, protected admin dashboard, dynamic Google Form registration management, and instant Excel / CSV reporting.
+The API, database and admin panel behind the DAKSHAM fest website. It runs on plain Node.js (22.5 or newer) and uses Node's built-in SQLite, so there is nothing to install.
 
----
-
-## 🚀 Quick Start (Running Locally)
-
-The backend is built with native Node.js (Node 22+) utilizing built-in SQLite, so **zero external dependencies** are required!
+## Run it locally
 
 ```bash
 cd backend
-npm start
+npm start        # API and admin panel on http://localhost:5000
+npm test         # end-to-end API tests on a throwaway database
 ```
 
-Use `START.bat` in the project root to launch both the backend (5000) and the public frontend (8000) together. Once started:
-- 🌐 **Public Fest Site**: [http://localhost:8000/](http://localhost:8000/) (served with an API proxy)
-- 🔒 **Admin Command Center**: [http://localhost:8000/admin](http://localhost:8000/admin)
-- 📊 **Site Data API**: [http://localhost:5000/rest/v1/rpc/site_bundle](http://localhost:5000/rest/v1/rpc/site_bundle)
+To run the public website as well, use `START.bat` in the project root. It starts the backend on port 5000 and the website on port 8000:
 
----
+- Public website: http://localhost:8000/
+- Registration page: http://localhost:8000/register.html
+- Admin panel: http://localhost:8000/admin
 
-## 🔐 Admin Portal Credentials & Security
-- **Username**: `admin`
-- **Password**: `admin123`
-- **Role-Based Security**: Public attendees have strictly **read-only** access to live fest data. Only verified admin sessions can create, update, or delete events, stalls, announcements, schedule, or fest settings.
+## Student registration
 
----
+Students register on the website's own registration page (`register.html`). There is no Google Form.
 
-## ⚡ 1. Dynamic Homepage Engine Rules
+1. The student fills in their name, email, mobile number, gender (optional), city (optional), college, course, year of study and roll number (optional).
+2. They choose between 3 and 5 events. Admins can change this range in Fest Settings.
+3. They get a pass ID such as `DAKSHAM-0007` straight away. Its payment status starts as **pending**.
+4. They pay the entry fee at the registration desk. An admin then marks the pass **verified** in Admin → Registrations.
 
-The `/api/homepage` endpoint evaluates conditions dynamically on every request without requiring any code changes:
+Safeguards:
 
-| Homepage Section | Display Condition | Description |
-| :--- | :--- | :--- |
-| **Hero** | **Always** | Displays fest title, tagline, registration CTA, and branding. |
-| **Announcement Banner** | **Active announcements exist** | Pops up at top with priority styling (Normal, High, Urgent). Dismissible. |
-| **Countdown Timer** | **Until fest starts** | Calculates days, hours, mins, secs remaining until `start_date`. Auto-hides when fest starts. |
-| **Next Activity** | **During the fest** | Activates between `start_date` and `end_date`, tracking ongoing or immediately next stage activities. |
-| **Featured Events** | **When published & featured** | Displays high-profile competitions (Hackathon, RoboWars, Battle of Bands, etc.). |
-| **Stall Preview** | **When stalls exist** | Displays food stalls, gaming arenas, merchandise, and student club booths. |
-| **Schedule Preview** | **When timetable exists** | Provides Day 1, Day 2, and Day 3 timetable tabs. |
-| **Sponsors** | **When configured** | Displays sponsor cards with tiers (Title, Gold, Energy Partner, etc.). |
-| **Footer** | **Always** | Organizers contact, venue details, and social links. |
+- Each email address and each mobile number can register only once.
+- To look up a pass, a student needs both the pass ID and the email they registered with. A pass ID alone is not enough.
+- A hidden field catches bots, and each IP address is limited to 60 sign-ups every 15 minutes. The limit is high because students on campus Wi-Fi share one IP.
+- Admins can turn registration off at any time in Fest Settings.
 
----
+## Admin panel
 
-## 📝 2. Google Form & Excel Data Collection Workflow
+Open `/admin`. On first start the account is `admin` / `admin123`, unless you set the `ADMIN_PASSWORD` environment variable before the first run.
 
-### How it works:
-1. **Dynamic Google Form Link**:
-   - In the Admin Panel (`/admin` -> **Fest & Form Settings**), you can update the **Google Form URL** at any time. The public website immediately uses the new link.
-2. **Student Google Form Submission**:
-   - Create a Google Form asking for:
-     - Student ID / Roll No. (e.g. `2026-CS-091`)
-     - Full Name
-     - Email Address & Phone Number
-     - University Status (*Our University Student* vs *External University*)
-     - Registration Fee Payment Screenshot / UPI Transaction ID
-3. **Automatic Google Sheets / Excel Collection**:
-   - In your Google Form, click the **"Responses"** tab -> Click **"Link to Sheets"**.
-   - Google automatically creates a linked Google Sheet that updates in real-time as each student submits!
-   - You can click **File -> Download -> Microsoft Excel (.xlsx)** whenever you want an offline Excel file.
-4. **Portal Confirmation & Event Choice (3 to 5 Events)**:
-   - On the website, the student enters their Student ID and confirms registration.
-   - The portal presents the checkbox list of all fest events and enforces the rule: **Students choose between 3 and 5 events maximum**.
-   - Upon submitting, the student receives an on-screen pass confirmation!
-5. **Instant One-Click Excel / CSV Downloads from Admin Panel**:
-   - `GET /api/admin/export/registrations.csv`: Complete student directory with IDs, universities, fee reference, and enrolled events list.
-   - `GET /api/admin/export/events-participation.csv`: Separate breakdown per event showing exactly which students signed up for each specific competition.
-   - `GET /api/admin/export/stalls.csv`: Complete inventory of all registered stalls, stall numbers, and contacts.
+**Change the password right away.** Until you do, the panel shows a warning. Other security rules:
 
----
+- New passwords must be at least 8 characters.
+- Changing the password signs out every other device.
+- A login lasts 7 days.
+- After 10 wrong passwords in 15 minutes, that IP address is blocked from logging in for the rest of the 15 minutes.
 
-## 🗄️ 3. Connecting with Supabase (Cloud Database)
+From the panel you can manage events, stalls, announcements, the schedule, sponsors, the team, images and fest settings. You can also verify student payments and download Excel or CSV exports: all students, one roster per event, stalls and the full master workbook.
 
-If you wish to host your database in the cloud on **Supabase**:
-1. Go to [https://supabase.com](https://supabase.com) and create a free project.
-2. In your Supabase Dashboard, open the **SQL Editor** from the left navigation.
-3. Open the included `supabase-schema.sql` file in this repository, copy all the SQL, paste it into the Supabase editor, and click **Run**.
-4. All tables (`events`, `stalls`, `announcements`, `schedule`, `fest_settings`, `registrations`, `student_events`) will be created with Row Level Security (RLS) policies enabled.
-5. In your frontend or backend, install `@supabase/supabase-js` and initialize with:
-   ```javascript
-   import { createClient } from '@supabase/supabase-js';
-   const supabase = createClient('YOUR_SUPABASE_PROJECT_URL', 'YOUR_SUPABASE_ANON_KEY');
-   ```
+## Environment variables
 
----
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `5000` | Port the server listens on |
+| `DATA_DIR` | not set | Folder for the database **and** uploaded images. Point it at a persistent disk in production. |
+| `DB_PATH` | `backend/fest.db` | Database file. Overrides `DATA_DIR`. |
+| `UPLOAD_DIR` | `backend/public/uploads` | Folder for uploaded images. Overrides `DATA_DIR`. |
+| `ADMIN_PASSWORD` | `admin123` | Password for the first admin account. Only used when the account is first created. |
+| `PUBLIC_SITE_URL` | `http://localhost:8000` | Where `/` on the backend redirects to |
 
-## ☁️ 4. Deploying on Vercel
+## Deploying (Render)
 
-The project includes `vercel.json` configured for serverless deployment:
-1. Install Vercel CLI (or connect via GitHub):
-   ```bash
-   npx vercel
-   ```
-2. Follow the terminal prompts:
-   - Link to existing project? **No**
-   - Project name: `fest-backend`
-   - In which directory is your code located? `./`
-3. Vercel will build and deploy your API with an HTTPS endpoint (e.g. `https://fest-backend.vercel.app`).
-4. Update your frontend API base URL to point to your new Vercel backend URL.
+The database and uploaded images are ordinary files. **On a host without a persistent disk they are deleted on every restart or redeploy, and every registration is lost with them.** On Render:
 
----
+1. Add a persistent disk to the service, mounted at `/var/data`.
+2. Set the environment variable `DATA_DIR=/var/data`.
+3. Set `ADMIN_PASSWORD` to a strong password if the disk is empty and the admin account will be created fresh.
+4. Build command: none. Start command: `node server.js`. Root directory: `backend`.
 
-## 🐙 5. Uploading to Git & GitHub
+The public website (`frontend/`) is deployed separately on Vercel. Its `vercel.json` forwards `/api`, `/rest`, `/uploads` and `/admin` to the Render backend.
 
-To upload this backend to GitHub:
+Vercel serverless (`backend/vercel.json`) **cannot** keep the SQLite file between requests. Use it only for demos.
 
-```bash
-cd "C:\Users\Vaishnavi Chandel\.gemini\antigravity\scratch\fest-backend"
+## Files
 
-# 1. Initialize git repository
-git init
-
-# 2. Add all files
-git add .
-
-# 3. Commit changes
-git commit -m "feat: complete dynamic fest backend with admin panel and excel export"
-
-# 4. Rename main branch
-git branch -M main
-
-# 5. Add your GitHub remote repository (replace with your repo URL)
-git remote add origin https://github.com/YOUR_USERNAME/fest-backend.git
-
-# 6. Push to GitHub
-git push -u origin main
-```
+- `server.js` handles HTTP routing, authentication, registration and exports.
+- `src/db.js` holds the database schema and upgrades for older databases.
+- `src/bundle.js` builds the data the public site reads.
+- `src/seed.js` holds the starting content: fest settings and the five events.
+- `src/xlsx.js` and `src/csv.js` write the spreadsheet exports.
+- `public/admin.html` is the admin panel.
+- `test/api.test.js` contains the API tests.
