@@ -268,16 +268,19 @@
     if (window.__reveal) $$('#cards .card').forEach(function (c) { c.classList.add('in'); });
 
     /* register */
-    var fee = real(s.registration_fee);
-    var min = Number(s.min_events), max = Number(s.max_events);
-    if (fee) $('#fee').textContent = fee;
-    if (min && max) $('#pass-range').textContent = 'covers ' + min + '–' + max + ' events';
+    var sym = s.currency_symbol || '₹';
+    var feeIn = Number(s.fee_internal), feeOut = Number(s.fee_external);
+    if (feeIn && feeOut) $('#fee').textContent = sym + feeIn + ' / ' + sym + feeOut;
+    $('#pass-range').textContent = 'covers every event';
     var open = s.registration_open !== false;
     $('#reg-state').textContent = open
-      ? 'Registration is open — register on this website and get your pass ID instantly.'
+      ? 'Registration is open — register once on this website and join any event you like.'
       : 'Registration is closed right now.';
     if (!open) $('#reg-cta').textContent = 'View registration details';
-    if (min && max) $('#reg-sub').textContent = 'One pass covers the events you choose. Pick between ' + min + ' and ' + max + ' events when you register.';
+    if (feeIn && feeOut) {
+      $('#reg-sub').textContent = 'One fee covers every event: ' + sym + feeIn +
+        ' for students of this university, ' + sym + feeOut + ' for other colleges.';
+    }
 
     /* venue */
     var addr = real(s.address);
@@ -314,10 +317,11 @@
   /* ---------- particle field ---------- */
   var cv = $('#fx'), cx = cv.getContext('2d'), P = [], W, H;
   var reduce = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  var framePending = false, lastFrame = 0;
   function size() {
     W = cv.width = cv.offsetWidth; H = cv.height = cv.offsetHeight;
     P = [];
-    var n = Math.min(90, Math.floor(W * H / 16000));
+    var n = Math.min(64, Math.floor(W * H / 22000));
     for (var i = 0; i < n; i++) {
       P.push({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - 0.5) * 0.25, vy: (Math.random() - 0.5) * 0.25, r: Math.random() * 1.6 + 0.4, c: Math.random() > 0.5 ? '56,107,255' : '133,87,255' });
     }
@@ -334,15 +338,34 @@
       cx.fillStyle = 'rgba(' + p.c + ',.85)';
       cx.beginPath(); cx.arc(p.x, p.y, p.r, 0, 6.283); cx.fill();
       for (var j = i + 1; j < P.length; j++) {
-        var q = P[j], d = Math.hypot(p.x - q.x, p.y - q.y);
-        if (d < 110) {
+        var q = P[j], dx = p.x - q.x, dy = p.y - q.y, d2 = dx * dx + dy * dy;
+        if (d2 < 12100) {
+          var d = Math.sqrt(d2);
           cx.strokeStyle = 'rgba(56,107,255,' + (0.22 * (1 - d / 110)) + ')';
           cx.beginPath(); cx.moveTo(p.x, p.y); cx.lineTo(q.x, q.y); cx.stroke();
         }
       }
     }
-    if (!reduce) requestAnimationFrame(draw);
+  }
+  function animate(time) {
+    framePending = false;
+    if (reduce || document.hidden) return;
+    if (time - lastFrame >= 1000 / 30) {
+      draw();
+      lastFrame = time;
+    }
+    scheduleFrame();
+  }
+  function scheduleFrame() {
+    if (framePending || reduce || document.hidden) return;
+    framePending = true;
+    requestAnimationFrame(animate);
   }
   size(); draw();
+  scheduleFrame();
   addEventListener('resize', function () { size(); if (reduce) draw(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) framePending = false;
+    else scheduleFrame();
+  });
 })();

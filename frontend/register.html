@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Register · Daksham 3.AI</title>
-  <meta name="description" content="Register for DAKSHAM 3.AI on the official fest website. Fill in your details, choose 3 to 5 events and get your pass ID instantly.">
+  <meta name="description" content="Register for DAKSHAM 3.AI on the official fest website. One fest fee covers every event. Pay by UPI and get your ticket once the organisers confirm the payment.">
   <meta name="theme-color" content="#080B16">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23386BFF'/%3E%3C/svg%3E">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Orbitron:wght@700;900&family=Sora:wght@600&family=Space+Grotesk:wght@700&display=swap">
-  <link rel="stylesheet" href="assets/css/hyakki.css?v=8">
-  <link rel="stylesheet" href="assets/css/dark3.css?v=8">
+  <link rel="stylesheet" href="assets/css/hyakki.css?v=9">
+  <link rel="stylesheet" href="assets/css/dark3.css?v=9">
   <style>
     .reg-wrap{max-width:1040px;margin:0 auto;padding-bottom:8px}
     .back-link{display:inline-flex;align-items:center;gap:8px;color:var(--soft);font:500 11px var(--body);letter-spacing:.18em;text-transform:uppercase;text-decoration:none;margin-bottom:20px}
@@ -88,6 +88,41 @@
     .status-result{margin-top:14px;font-size:14px;display:none;border-top:1px solid var(--line-s);padding-top:14px}
     .status-result b{display:block;margin-bottom:4px}
     .status-result .err{color:var(--pink)}
+    /* --- payment step --- */
+    .pay-box{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:start;border:1px solid var(--line);background:var(--bg);padding:18px}
+    .pay-qr{width:200px;height:200px;object-fit:contain;background:#fff;padding:8px;border:1px solid var(--line);display:block}
+    .pay-qr-missing{width:200px;height:200px;display:none;place-items:center;text-align:center;font-size:12px;color:var(--soft);border:1px dashed var(--line);padding:10px}
+    .pay-amount{font:700 30px var(--display);color:var(--text);margin:0 0 2px}
+    .pay-amount-note{font-size:12px;color:var(--soft);margin:0 0 14px}
+    .pay-upi{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+    .pay-upi code{font:600 14px var(--mono,monospace);background:var(--card);border:1px solid var(--line);padding:6px 10px;word-break:break-all}
+    .pay-steps{margin:12px 0 0;padding-left:18px;font-size:13px;color:var(--soft);line-height:1.7}
+    .file-drop{border:1px dashed var(--line);background:var(--bg);padding:16px;text-align:center;cursor:pointer;display:block}
+    .file-drop:hover{border-color:var(--pink)}
+    .file-drop input{position:absolute;left:-10000px}
+    .file-drop-label{font-size:13px;color:var(--soft)}
+    .file-preview{display:none;max-width:200px;max-height:150px;margin:12px auto 0;border:1px solid var(--line)}
+    .radio-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .radio-card{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);background:var(--bg);padding:14px;cursor:pointer;transition:border-color .2s}
+    .radio-card:hover{border-color:var(--pink)}
+    .radio-card input{margin-top:3px;accent-color:var(--pink);flex:none}
+    .radio-card b{display:block;font-size:14px;font-weight:600}
+    .radio-card span{display:block;font-size:12px;color:var(--soft);margin-top:2px}
+    .radio-card.on{border-color:var(--pink);background:var(--pink-l)}
+    /* --- ticket --- */
+    .ticket{border:1px solid var(--ok);background:var(--card);padding:clamp(18px,3vw,26px);margin-top:14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center}
+    .ticket canvas{background:#fff;padding:8px;border:1px solid var(--line);width:176px;height:176px}
+    .ticket-id{font:700 24px var(--display);letter-spacing:.06em;margin:6px 0 10px;word-break:break-all}
+    .badge-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+    .badge{font:600 10px var(--body);letter-spacing:.14em;text-transform:uppercase;padding:4px 9px;border:1px solid var(--line)}
+    .badge.ok{border-color:var(--ok);color:var(--ok)}
+    .badge.wait{border-color:var(--pink);color:var(--pink)}
+    .badge.no{border-color:var(--pink);color:var(--pink)}
+    @media (max-width:620px){
+      .pay-box,.ticket{grid-template-columns:1fr;justify-items:center;text-align:center}
+      .ticket{text-align:left;justify-items:stretch}
+      .radio-row{grid-template-columns:1fr}
+    }
     @media (max-width:860px){
       .reg-grid{grid-template-columns:1fr}
       .reg-side{position:static}
@@ -101,16 +136,17 @@
     }
     @media print{
       body *{visibility:hidden}
-      #successBox,#successBox *{visibility:visible}
-      #successBox{position:absolute;left:0;top:0;width:100%;border:2px solid #000}
+      #ticketBox,#ticketBox *,#successBox,#successBox *{visibility:visible}
+      #ticketBox,#successBox{position:absolute;left:0;top:0;width:100%;border:2px solid #000}
       .success-actions{display:none!important}
     }
     @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
   </style>
-  <script defer src="assets/js/config.js?v=8"></script>
-  <script defer src="assets/js/api.js?v=8"></script>
-  <script defer src="assets/js/core.js?v=8"></script>
-  <script defer src="assets/js/pages/register.js?v=8"></script>
+  <script defer src="assets/js/config.js?v=9"></script>
+  <script defer src="assets/js/api.js?v=9"></script>
+  <script defer src="assets/js/core.js?v=9"></script>
+    <script defer src="assets/js/qr.js?v=9"></script>
+  <script defer src="assets/js/pages/register.js?v=9"></script>
 </head>
 <body>
   <main id="main" tabindex="-1">
@@ -119,191 +155,221 @@
         <a class="back-link" href="index.html">← Back to home</a>
 
         <header class="reg-hero">
-          <p class="mono">Official student pass</p>
+          <p class="mono">One pass, every event</p>
           <h1>Register for <span id="regFestName">Daksham 3.AI</span></h1>
-          <p id="regIntro">Fill in your details, choose your events and get your pass ID straight away. One entry fee covers every event you pick.</p>
+          <p id="regIntro">Register once for the whole fest. The fee covers every event — join as many as you like, with nothing more to pay.</p>
           <div class="reg-meta">
-            <span>Fee <b id="regFeeAmt">—</b></span>
-            <span><b id="regRange">3–5</b> events included</span>
-            <span>No per-event fee</span>
-            <span>Instant pass ID</span>
+            <span>This university <b id="metaFeeInternal">—</b></span>
+            <span>Other colleges <b id="metaFeeExternal">—</b></span>
+            <span>Pay by <b>UPI</b></span>
+            <span>Unlimited events</span>
           </div>
         </header>
 
         <div class="reg-grid">
           <div>
+            <div class="note-box" id="closedNote" role="status">Registration is closed at the moment. Check back soon or contact the organisers.</div>
+
+            <!-- shown after a successful submission -->
             <div class="success-box" id="successBox" role="status" tabindex="-1">
-              <h2>You're registered</h2>
-              <p id="successText"></p>
-              <span class="pass-id" id="passId">—</span>
+              <h2>Registration received</h2>
+              <p id="successText">The organisers will check your payment and issue your ticket ID. This usually takes a little while.</p>
               <p style="margin-bottom:6px"><b id="successName"></b></p>
               <p id="successCollege" style="font-size:13px"></p>
-              <ul class="success-events" id="successEvents"></ul>
+              <p id="successUtr" style="font-size:13px"></p>
               <div class="success-actions">
-                <button class="btn" type="button" id="copyPassBtn">Copy pass ID</button>
-                <button class="btn alt" type="button" id="printPassBtn">Print / save pass</button>
-                <a class="btn ghost" href="events.html">Browse events</a>
+                <a class="btn" href="#checkCard" id="goCheck">Check my status</a>
+                <button class="btn ghost" type="button" id="printBtn">Print this</button>
               </div>
             </div>
 
-            <div class="note-box" id="closedNote">Registration is closed right now. Check the <a href="announcements.html">updates page</a> for news.</div>
-
-            <form id="regForm" novalidate autocomplete="on">
-              <section class="reg-step">
+            <form id="regForm" novalidate>
+              <!-- 1. your details -->
+              <div class="reg-step">
                 <div class="reg-step-head">
                   <span class="step-no">1</span>
                   <h2>Your details</h2>
-                  <span class="step-tag">Required</span>
+                  <span class="step-tag">About you</span>
                 </div>
                 <div class="form-grid">
                   <div class="full">
                     <label class="field-lbl" for="fName">Full name <i>*</i></label>
-                    <input class="field-inp" id="fName" name="full_name" required minlength="2" maxlength="120" autocomplete="name" placeholder="As on your college ID">
-                    <span class="field-err" id="err-full_name"></span>
+                    <input class="field-inp" id="fName" name="full_name" type="text" autocomplete="name" placeholder="As printed on your college ID" required>
+                    <span class="field-err" id="eName"></span>
                   </div>
                   <div>
-                    <label class="field-lbl" for="fEmail">Email address <i>*</i></label>
-                    <input class="field-inp" id="fEmail" name="email" type="email" required maxlength="200" autocomplete="email" inputmode="email" placeholder="you@example.com">
-                    <span class="field-err" id="err-email"></span>
+                    <label class="field-lbl" for="fEmail">Email <i>*</i></label>
+                    <input class="field-inp" id="fEmail" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+                    <span class="field-err" id="eEmail"></span>
                   </div>
                   <div>
                     <label class="field-lbl" for="fPhone">Mobile number <i>*</i></label>
-                    <input class="field-inp" id="fPhone" name="phone" type="tel" required maxlength="16" autocomplete="tel" inputmode="tel" placeholder="98765 43210">
-                    <span class="field-err" id="err-phone"></span>
-                  </div>
-                  <div>
-                    <label class="field-lbl" for="fGender">Gender</label>
-                    <select class="field-sel" id="fGender" name="gender">
-                      <option value="">Select</option>
-                      <option value="female">Female</option>
-                      <option value="male">Male</option>
-                      <option value="other">Other</option>
-                      <option value="prefer-not">Prefer not to say</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="field-lbl" for="fCity">City</label>
-                    <input class="field-inp" id="fCity" name="city" maxlength="80" autocomplete="address-level2" placeholder="Your city">
+                    <input class="field-inp" id="fPhone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="10-digit number" required>
+                    <span class="field-err" id="ePhone"></span>
                   </div>
                 </div>
-              </section>
+              </div>
 
-              <section class="reg-step">
+              <!-- 2. college -->
+              <div class="reg-step">
                 <div class="reg-step-head">
                   <span class="step-no">2</span>
-                  <h2>College details</h2>
-                  <span class="step-tag">Required</span>
+                  <h2>Your college</h2>
+                  <span class="step-tag">Sets your fee</span>
                 </div>
-                <div class="form-grid">
-                  <div class="full">
-                    <label class="field-lbl" for="fType">Where do you study? <i>*</i></label>
-                    <select class="field-sel" id="fType" name="university_type" required>
-                      <option value="internal" id="fTypeInternal">At this university</option>
-                      <option value="external">At another college / university</option>
-                    </select>
-                  </div>
-                  <div class="full">
+                <p class="step-copy">Your fee depends on where you study.</p>
+                <div class="radio-row" id="typeRow">
+                  <label class="radio-card" id="cardGeu">
+                    <input type="radio" name="university_type" value="geu" checked>
+                    <span>
+                      <b id="geuLabel">Graphic Era University</b>
+                      <span id="geuFeeText">—</span>
+                    </span>
+                  </label>
+                  <label class="radio-card" id="cardOther">
+                    <input type="radio" name="university_type" value="other">
+                    <span>
+                      <b>Another college</b>
+                      <span id="otherFeeText">—</span>
+                    </span>
+                  </label>
+                </div>
+                <div class="form-grid" style="margin-top:14px">
+                  <div class="full" id="collegeWrap">
                     <label class="field-lbl" for="fCollege">College / university name <i>*</i></label>
-                    <input class="field-inp" id="fCollege" name="university_name" required maxlength="200" autocomplete="organization" placeholder="e.g. ABC University, Delhi">
-                    <span class="field-err" id="err-university_name"></span>
+                    <input class="field-inp" id="fCollege" name="university_name" type="text" placeholder="Full name of your college" readonly>
+                    <span class="field-err" id="eCollege"></span>
                   </div>
-                  <div>
-                    <label class="field-lbl" for="fCourse">Course <i>*</i></label>
-                    <input class="field-inp" id="fCourse" name="course" required maxlength="120" placeholder="B.Tech CSE, BBA, B.Sc…">
-                    <span class="field-err" id="err-course"></span>
-                  </div>
-                  <div>
-                    <label class="field-lbl" for="fYear">Year of study <i>*</i></label>
-                    <select class="field-sel" id="fYear" name="year_of_study" required>
-                      <option value="">Select</option>
-                      <option>1st year</option>
-                      <option>2nd year</option>
-                      <option>3rd year</option>
-                      <option>4th year</option>
-                      <option>5th year</option>
-                      <option>Postgraduate</option>
-                      <option>PhD</option>
-                      <option>Other</option>
-                    </select>
-                    <span class="field-err" id="err-year_of_study"></span>
+                  <div class="full" id="enrolWrap">
+                    <label class="field-lbl" for="fEnrol">Enrolment number</label>
+                    <input class="field-inp" id="fEnrol" name="enrollment_number" type="text" placeholder="Your university enrolment number">
+                    <span class="field-err" id="eEnrol"></span>
                   </div>
                   <div class="full">
-                    <label class="field-lbl" for="fRoll">Roll / enrolment number</label>
-                    <input class="field-inp" id="fRoll" name="roll_number" maxlength="60" placeholder="Optional, helps us find you at the desk">
+                    <label class="field-lbl" for="fIdCard">Photo of your college ID card <i>*</i></label>
+                    <label class="file-drop" for="fIdCard">
+                      <input id="fIdCard" name="id_card" type="file" accept="image/jpeg,image/png,image/webp">
+                      <span class="file-drop-label" id="fileLabel">Tap to choose a photo · JPG, PNG or WebP, up to 3 MB</span>
+                    </label>
+                    <img class="file-preview" id="filePreview" alt="Your uploaded ID card">
+                    <span class="field-err" id="eIdCard"></span>
                   </div>
                 </div>
-              </section>
+              </div>
 
-              <section class="reg-step">
+              <!-- 3. payment -->
+              <div class="reg-step">
                 <div class="reg-step-head">
                   <span class="step-no">3</span>
-                  <h2>Choose your events</h2>
-                  <span class="step-tag" id="evState">0 selected</span>
+                  <h2>Pay the fest fee</h2>
+                  <span class="step-tag">UPI</span>
                 </div>
-                <div class="ev-head">
-                  <span class="field-lbl">Events <i>*</i></span>
-                  <span class="ev-count" id="evCount">0 / 5</span>
+                <div class="pay-box">
+                  <div>
+                    <img class="pay-qr" id="payQr" alt="UPI QR code for the fest fee">
+                    <div class="pay-qr-missing" id="payQrMissing">The QR code has not been set up yet. Use the UPI ID below.</div>
+                  </div>
+                  <div>
+                    <p class="pay-amount" id="payAmount">—</p>
+                    <p class="pay-amount-note" id="payAmountNote">Amount for your college</p>
+                    <div class="pay-upi">
+                      <span class="field-lbl" style="margin:0">UPI ID</span>
+                      <code id="payUpiId">—</code>
+                      <button class="btn ghost" type="button" id="copyUpi" style="padding:5px 10px;font-size:11px">Copy</button>
+                    </div>
+                    <p style="font-size:12px;color:var(--soft);margin:0" id="payPayee"></p>
+                    <ol class="pay-steps">
+                      <li>Scan the QR code, or pay the UPI ID from any payment app.</li>
+                      <li>Pay exactly the amount shown.</li>
+                      <li>Copy the UTR / transaction ID from your app and enter it below.</li>
+                    </ol>
+                  </div>
                 </div>
-                <div class="ev-list" id="evList" role="group" aria-label="Events">
-                  <p style="padding:18px;color:var(--soft);font-size:13px">Loading events…</p>
+                <div class="form-grid" style="margin-top:14px">
+                  <div class="full">
+                    <label class="field-lbl" for="fUtr">UTR / transaction ID <i>*</i></label>
+                    <input class="field-inp" id="fUtr" name="utr" type="text" inputmode="numeric" placeholder="For example 123456789012" required>
+                    <span class="field-err" id="eUtr"></span>
+                  </div>
                 </div>
-                <p class="reg-hint" id="evHint" aria-live="polite">Select between 3 and 5 events. One entry fee covers all of them.</p>
-              </section>
+              </div>
 
-              <section class="reg-step">
+              <!-- 4. confirm -->
+              <div class="reg-step">
                 <div class="reg-step-head">
                   <span class="step-no">4</span>
                   <h2>Confirm</h2>
+                  <span class="step-tag">Last step</span>
                 </div>
-                <p class="step-copy" id="stepCopy">Check your details, then submit. Your pass ID appears straight away.</p>
                 <label class="consent">
-                  <input type="checkbox" id="fConsent" name="consent" required>
-                  <span>I confirm my details are correct and I agree to follow the fest rules and the instructions of the organisers.</span>
+                  <input type="checkbox" id="fConsent" name="consent">
+                  <span>I confirm these details are mine, that I have paid the fee shown, and I accept the fest rules. I agree that the organisers may contact me about the fest.</span>
                 </label>
-                <span class="field-err" id="err-consent"></span>
-
+                <span class="field-err" id="eConsent"></span>
                 <div class="hp" aria-hidden="true">
                   <label for="fWebsite">Leave this empty</label>
-                  <input id="fWebsite" name="website" tabindex="-1" autocomplete="off">
+                  <input id="fWebsite" name="website" type="text" tabindex="-1" autocomplete="off">
                 </div>
-
-                <div class="note-box" id="formError" role="alert" style="margin:16px 0 0"></div>
-                <button class="btn reg-submit" id="submitBtn" type="submit">Register now</button>
-                <p class="reg-hint">Your details are only shared with the fest organisers.</p>
-              </section>
+                <div class="note-box" id="formError" role="alert"></div>
+                <button class="btn block reg-submit" type="submit" id="submitBtn">Submit registration</button>
+                <p class="reg-hint">Your ticket is issued once the organisers confirm your payment.</p>
+              </div>
             </form>
+
+            <!-- check my registration -->
+            <div class="status-card" id="checkCard">
+              <h2>Check my registration</h2>
+              <p>Already registered? Enter the mobile number and email you used, and we will show your status and ticket.</p>
+              <div class="status-row">
+                <input class="field-inp" id="statusPhone" type="tel" inputmode="numeric" placeholder="Mobile number" autocomplete="tel">
+                <input class="field-inp" id="statusEmail" type="email" placeholder="Email address" autocomplete="email">
+                <button class="btn" type="button" id="statusBtn">Check</button>
+              </div>
+              <div class="status-result" id="statusResult" role="status"></div>
+
+              <!-- the approved ticket -->
+              <div class="ticket" id="ticketBox" style="display:none">
+                <canvas id="ticketQr" width="176" height="176" aria-label="Ticket QR code"></canvas>
+                <div>
+                  <p class="mono" style="margin:0;font-size:11px;color:var(--soft)">Fest ticket</p>
+                  <p class="ticket-id" id="ticketId">—</p>
+                  <div class="badge-row">
+                    <span class="badge ok">Approved</span>
+                    <span class="badge" id="ticketType">—</span>
+                  </div>
+                  <p style="margin:0 0 4px;font-weight:500" id="ticketName"></p>
+                  <p style="margin:0;font-size:13px;color:var(--soft)" id="ticketCollege"></p>
+                  <div class="success-actions" style="margin-top:14px">
+                    <button class="btn ghost" type="button" id="downloadTicket">Download</button>
+                    <button class="btn ghost" type="button" id="printTicket">Print</button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <aside class="reg-side">
             <div class="pass-mini">
-              <p class="mono">Fest pass</p>
-              <h3 id="sideFestName">Daksham 3.AI</h3>
+              <p class="mono">What you get</p>
+              <h3>One fest pass</h3>
               <dl>
-                <dt>Fee</dt><dd id="sideFee">—</dd>
-                <dt>Events</dt><dd id="sideRange">3–5</dd>
-                <dt>Selected</dt><dd id="sideSelected">0</dd>
-                <dt>Status</dt><dd id="sideStatus">Not registered</dd>
+                <dt>This university</dt><dd id="sideFeeInternal">—</dd>
+                <dt>Other colleges</dt><dd id="sideFeeExternal">—</dd>
+                <dt>Events</dt><dd>All of them</dd>
+                <dt>Ticket</dt><dd>After approval</dd>
               </dl>
             </div>
             <div class="reg-help">
-              <b>Entry fee</b>
-              <span id="feeHelp">Pay the entry fee at the registration desk. The organisers mark your pass as paid there.</span>
-              <b style="margin-top:14px">Need help?</b>
-              <span id="helpContact">Contact the organising committee.</span>
+              <b>Need help?</b>
+              <p id="helpText" style="margin:0 0 8px">Write to the organisers if your payment went through but your registration is still pending after a day.</p>
+              <p style="margin:0"><a id="helpEmail" href="#">Contact the organisers</a></p>
+            </div>
+            <div class="reg-help">
+              <b>Keep in mind</b>
+              <p style="margin:0">Each email, mobile number and UTR can be used once. Pay the exact amount shown, or the organisers may not be able to match your payment.</p>
             </div>
           </aside>
         </div>
-
-        <section class="status-card" id="status">
-          <h2>Check your pass</h2>
-          <p>Already registered? Enter your pass ID and the email you used.</p>
-          <form class="status-row" id="statusForm" novalidate>
-            <input class="field-inp" id="statusPass" name="pass_id" placeholder="DAKSHAM-0001" autocomplete="off" aria-label="Pass ID" required>
-            <input class="field-inp" id="statusEmail" name="email" type="email" placeholder="you@example.com" autocomplete="email" aria-label="Email" required>
-            <button class="btn alt" id="statusBtn" type="submit">Check pass</button>
-          </form>
-          <div class="status-result" id="statusResult" aria-live="polite"></div>
-        </section>
       </div>
     </section>
   </main>

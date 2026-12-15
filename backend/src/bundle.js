@@ -1,9 +1,9 @@
 'use strict';
 
-const { db, getSettings } = require('./db.js');
+const { col, getSettings } = require('./db.js');
 
 /* Builds the exact JSON shape the public site's data layer expects
-   (the same shape as data/seed.js), from the live SQLite tables. */
+   (the same shape as data/seed.js), from the live MongoDB collections. */
 
 const IST = '+05:30';
 
@@ -81,9 +81,11 @@ function settingsObject(raw) {
     map_url: raw.map_url || '',
     socials: parseArray(raw.socials).map(s => ({ label: s.label || s.name || 'Link', url: s.url || '' })).filter(s => s.url),
     registration_url: 'register.html',
-    registration_fee: raw.registration_fee || '',
-    min_events: int(raw.min_events_per_student, 3),
-    max_events: int(raw.max_events_per_student, 5),
+    /* One fest fee covers every event. Both rates are shown on the site so a
+       visitor knows the cost before opening the form. */
+    fee_internal: int(raw.fee_internal, 50),
+    fee_external: int(raw.fee_external, 150),
+    currency_symbol: raw.currency_symbol || '\u20b9',
     registration_open: bool(raw.registration_open !== undefined ? raw.registration_open : true),
     registration_instructions: raw.registration_instructions || ''
   };
@@ -161,21 +163,26 @@ function legacySlot(startsAtRaw, day, timeText) {
   return `${yyyy}-${mm}-${dd}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:00${IST}`;
 }
 
-function buildCategories() {
-  return db.prepare('SELECT slug, name, glyph, sort_order FROM categories ORDER BY sort_order ASC, id ASC').all();
+async function buildCategories() {
+  return col('categories')
+    .find({}, { projection: { _id: 0, slug: 1, name: 1, glyph: 1, sort_order: 1 } })
+    .sort({ sort_order: 1, id: 1 })
+    .toArray();
 }
 
-function buildEvents(settings, { publishedOnly = true } = {}) {
-  const rows = db.prepare(
-    `SELECT * FROM events ${publishedOnly ? 'WHERE is_published = 1' : ''} ORDER BY sort_order ASC, id ASC`
-  ).all();
+async function buildEvents(settings, { publishedOnly = true } = {}) {
+  const rows = await col('events')
+    .find(publishedOnly ? { is_published: 1 } : {})
+    .sort({ sort_order: 1, id: 1 })
+    .toArray();
   return rows.map(r => eventRow(r, settings));
 }
 
-function buildStalls({ publishedOnly = true } = {}) {
-  const rows = db.prepare(
-    `SELECT * FROM stalls ${publishedOnly ? 'WHERE is_published = 1' : ''} ORDER BY sort_order ASC, stall_number ASC, id ASC`
-  ).all();
+async function buildStalls({ publishedOnly = true } = {}) {
+  const rows = await col('stalls')
+    .find(publishedOnly ? { is_published: 1 } : {})
+    .sort({ sort_order: 1, stall_number: 1, id: 1 })
+    .toArray();
   return rows.map((s, i) => ({
     id: s.id,
     name: s.name,
@@ -191,10 +198,11 @@ function buildStalls({ publishedOnly = true } = {}) {
   }));
 }
 
-function buildAnnouncements({ activeOnly = false } = {}) {
-  const rows = db.prepare(
-    `SELECT * FROM announcements ${activeOnly ? 'WHERE is_active = 1' : ''} ORDER BY pinned DESC, id DESC`
-  ).all();
+async function buildAnnouncements({ activeOnly = false } = {}) {
+  const rows = await col('announcements')
+    .find(activeOnly ? { is_active: 1 } : {})
+    .sort({ pinned: -1, id: -1 })
+    .toArray();
   return rows.map(a => ({
     id: a.id,
     title: a.title,
@@ -211,8 +219,9 @@ function buildAnnouncements({ activeOnly = false } = {}) {
   }));
 }
 
-function buildSchedule(settings, rows) {
-  const byId = new Map(db.prepare('SELECT id, slug, title FROM events').all().map(e => [e.id, e]));
+async function buildSchedule(settings, rows) {
+  const events = await col('events').find({}, { projection: { _id: 0, id: 1, slug: 1, title: 1 } }).toArray();
+  const byId = new Map(events.map(e => [e.id, e]));
   return rows.map(s => {
     const event = s.event_id ? byId.get(s.event_id) : null;
     let startsAt = toIso(s.starts_at);
@@ -237,8 +246,9 @@ function buildSchedule(settings, rows) {
   }).filter(s => s.starts_at);
 }
 
-function buildSponsors() {
-  return db.prepare('SELECT * FROM sponsors ORDER BY tier_rank ASC, sort_order ASC, id ASC').all()
+async function buildSponsors() {
+  const rows = await col('sponsors').find({}).sort({ tier_rank: 1, sort_order: 1, id: 1 }).toArray();
+  return rows
     .map(s => ({
       name: s.name,
       tier: s.tier || 'Partner',
@@ -249,8 +259,9 @@ function buildSponsors() {
     }));
 }
 
-function buildTeam() {
-  return db.prepare('SELECT * FROM team_members ORDER BY sort_order ASC, id ASC').all()
+async function buildTeam() {
+  const rows = await col('team_members').find({}).sort({ sort_order: 1, id: 1 }).toArray();
+  return rows
     .map(m => ({
       name: m.name,
       role: m.role || '',
@@ -261,28 +272,30 @@ function buildTeam() {
     }));
 }
 
-function buildBundle({ publishedOnly = true } = {}) {
-  const raw = getSettings();
+async function buildBundle({ publishedOnly = true } = {}) {
+  const raw = await getSettings();
   const settings = settingsObject(raw);
-  const scheduleRows = db.prepare(
-    `SELECT * FROM schedule ${publishedOnly ? 'WHERE is_published = 1' : ''} ORDER BY day ASC, starts_at ASC, id ASC`
-  ).all();
+  const scheduleRows = await col('schedule')
+    .find(publishedOnly ? { is_published: 1 } : {})
+    .sort({ day: 1, starts_at: 1, id: 1 })
+    .toArray();
 
-  return {
-    settings,
-    categories: buildCategories(),
-    events: buildEvents(settings, { publishedOnly }),
-    stalls: buildStalls({ publishedOnly }),
-    announcements: buildAnnouncements({ activeOnly: publishedOnly }),
-    schedule: buildSchedule(settings, scheduleRows),
-    sponsors: buildSponsors(),
-    team: buildTeam()
-  };
+  const [categories, events, stalls, announcements, schedule, sponsors, team] = await Promise.all([
+    buildCategories(),
+    buildEvents(settings, { publishedOnly }),
+    buildStalls({ publishedOnly }),
+    buildAnnouncements({ activeOnly: publishedOnly }),
+    buildSchedule(settings, scheduleRows),
+    buildSponsors(),
+    buildTeam()
+  ]);
+
+  return { settings, categories, events, stalls, announcements, schedule, sponsors, team };
 }
 
 /* Dynamic homepage rules from the project brief. */
-function computeHomepage(bundle) {
-  const raw = getSettings();
+async function computeHomepage(bundle) {
+  const raw = await getSettings();
   const settings = bundle.settings;
   const now = Date.now();
   const start = settings.starts_at ? Date.parse(settings.starts_at) : NaN;

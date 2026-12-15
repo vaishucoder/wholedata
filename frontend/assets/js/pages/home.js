@@ -50,7 +50,7 @@
         ${s.intro ? `<p class="lede">${esc(s.intro)}</p>` : ''}
         <div id="fest-state" aria-live="polite"></div>
         <div class="ctas"><a class="btn" href="register.html">Register for Fest</a><a class="btn alt" href="events.html">See all events</a></div>
-        ${s.registration_fee ? `<p class="pass-note" style="margin-top:10px">Entry fee ${esc(s.registration_fee)} · one pass covers ${esc(s.min_events)}–${esc(s.max_events)} events.</p>` : ''}
+        ${s.fee_internal && s.fee_external ? `<p class="pass-note" style="margin-top:10px">Fest fee ${esc(s.currency_symbol || '₹')}${esc(s.fee_internal)} for students of this university, ${esc(s.currency_symbol || '₹')}${esc(s.fee_external)} for other colleges · one fee covers every event.</p>` : ''}
         ${stats.length ? `<div class="chips">${stats.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>` : ''}
       </div>
       <figure class="poster">

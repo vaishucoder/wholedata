@@ -7,6 +7,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=(Get-NetTCPConnection
 
 timeout /t 1 /nobreak >nul
 
+if not exist "%~dp0backend\.env" (
+  echo.
+  echo  !! backend\.env is missing.
+  echo     Copy backend\.env.example to backend\.env and put your
+  echo     MongoDB Atlas connection string in it, then run this again.
+  echo.
+  pause
+  exit /b 1
+)
+
+if not exist "%~dp0backend\node_modules" (
+  echo Installing backend dependencies, one moment...
+  pushd "%~dp0backend" && call npm install && popd
+)
+
 echo ========================================================
 echo [2/3] Starting Fest Backend Server (Port 5000)...
 echo ========================================================
@@ -30,4 +45,6 @@ echo Public Website:       http://localhost:8000/
 echo Admin Command Center: http://localhost:8000/admin
 echo Default Admin:        admin / admin123  (change it in Fest Settings)
 echo Registration page:    http://localhost:8000/register.html
+echo.
+echo Set the UPI ID and QR image in Fest Settings before students register.
 echo ========================================================

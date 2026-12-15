@@ -402,6 +402,7 @@ select.input{cursor:pointer}
       <button class="nav-btn" data-tab="partners"></button>
       <div class="nav-label">Operations</div>
       <button class="nav-btn" data-tab="registrations"></button>
+      <button class="nav-btn" data-tab="checkin"></button>
       <button class="nav-btn" data-tab="media"></button>
       <button class="nav-btn" data-tab="settings"></button>
     </nav>
@@ -452,6 +453,7 @@ select.input{cursor:pointer}
     announcements: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1Z"/><path d="M15 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/></svg>',
     schedule: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>',
     registrations: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4V8Z"/><path d="M13 6v12" stroke-dasharray="2 2"/></svg>',
+    checkin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3"/><path d="M7 12h10"/></svg>',
     media: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="9" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>',
     partners: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17.5" cy="9" r="2.4"/><path d="M16 14.8c2.8.1 5 2.1 5 5.2"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/></svg>'
@@ -462,12 +464,13 @@ select.input{cursor:pointer}
     stalls: ['Stall management', 'The stall directory and stall applications'],
     announcements: ['Announcements', 'Banner updates and popup notices'],
     schedule: ['Fest schedule', 'Day-wise running order and venues'],
-    registrations: ['Registrations', 'Website registrations, passes and Excel exports'],
+    registrations: ['Registrations', 'Check payments, approve students and issue tickets'],
+    checkin: ['Check-in', 'Scan tickets at the gate'],
     media: ['Media library', 'Upload the images used across the public site'],
     partners: ['Sponsors & team', 'The people and partners shown on the site'],
     settings: ['Fest settings', 'Identity, dates, registration rules and admin access']
   };
-  const TABS = ['dashboard', 'events', 'stalls', 'announcements', 'schedule', 'registrations', 'media', 'partners', 'settings'];
+  const TABS = ['dashboard', 'events', 'stalls', 'announcements', 'schedule', 'registrations', 'checkin', 'media', 'partners', 'settings'];
 
   function publicBase() {
     const host = location.hostname || 'localhost';
@@ -724,7 +727,7 @@ select.input{cursor:pointer}
 
   /* ============================== dashboard ============================== */
   async function renderDashboard() {
-    const results = await Promise.all([api('/api/admin/stats'), api('/api/admin/registrations'), api('/api/admin/schedule'), api('/api/admin/settings')]);
+    const results = await Promise.all([api('/api/admin/stats'), api('/api/admin/students'), api('/api/admin/schedule'), api('/api/admin/settings')]);
     const [stats, regs, slots, settings] = results;
     state.settings = settings;
     const recent = regs.slice(0, 6);
@@ -732,6 +735,7 @@ select.input{cursor:pointer}
     const checks = [
       { ok: !state.defaultPassword, title: 'Admin password changed', note: state.defaultPassword ? 'You are still using the default password. Change it in Fest Settings now.' : 'The default password is no longer in use.', tab: 'settings' },
       { ok: settings.registration_open === undefined || settings.registration_open === '1' || settings.registration_open === 1 || settings.registration_open === true, title: 'Registration open', note: 'Students register on the website’s Register page.', tab: 'settings' },
+      { ok: !!settings.upi_id && !!settings.upi_qr_url, title: 'UPI payment set up', note: settings.upi_id && settings.upi_qr_url ? 'Students can scan the QR or pay the UPI ID.' : 'Add your UPI ID and QR image in Fest Settings, or students cannot pay.', tab: 'settings' },
       { ok: stats.published_events >= 3, title: 'Events published', note: stats.published_events + ' of ' + stats.total_events + ' events are live on the site.', tab: 'events' },
       { ok: !!settings.start_date && !!settings.end_date, title: 'Fest dates set', note: settings.start_date ? 'The countdown and day tabs are driven by these dates.' : 'Set the start and end date in Fest Settings.', tab: 'settings' },
       { ok: stats.schedule_slots > 0, title: 'Schedule built', note: stats.schedule_slots ? stats.schedule_slots + ' activities on the running order.' : 'Add day-wise activities so the schedule appears.', tab: 'schedule' },
@@ -743,11 +747,11 @@ select.input{cursor:pointer}
     view.innerHTML =
       '<div class="hero-admin"><p class="mono">Control room · ' + esc(fmtDate(new Date().toISOString())) + '</p><h2>' + esc([settings.short_name || 'Daksham', settings.edition || ''].filter(Boolean).join(' ')) + '</h2>' +
       '<p>' + esc(settings.tagline || 'Run every part of the fest from here. Changes publish to the public site immediately.') + '</p>' +
-      '<div class="row"><button class="btn" type="button" data-tab="events">Manage events</button><button class="btn ghost" type="button" data-tab="registrations">Registrations &amp; Excel</button><a class="btn ghost" href="' + attr(publicBase()) + '/register.html" target="_blank" rel="noopener noreferrer">Registration page ↗</a></div></div>' +
+      '<div class="row"><button class="btn" type="button" data-tab="events">Manage events</button><button class="btn ghost" type="button" data-tab="registrations">Check payments</button><button class="btn ghost" type="button" data-tab="checkin">Gate check-in</button><a class="btn ghost" href="' + attr(publicBase()) + '/register.html" target="_blank" rel="noopener noreferrer">Registration page ↗</a></div></div>' +
       '<div class="section-gap"></div>' +
       '<div class="grid four">' +
         statCard('Students registered', stats.total_registrations, stats.pending_registrations + ' awaiting payment check', 'tone-ok') +
-        statCard('Verified passes', stats.verified_registrations, stats.internal_students + ' internal · ' + stats.external_students + ' external', 'tone-info') +
+        statCard('Approved tickets', stats.approved_registrations, (stats.currency_symbol || '\u20b9') + (stats.revenue || 0) + ' collected', 'tone-info') +
         statCard('Published events', stats.published_events, stats.featured_events + ' featured', '') +
         statCard('Stall applications', stats.stall_registrations, stats.published_stalls + ' stalls published', 'tone-warn') +
       '</div>' +
@@ -767,8 +771,8 @@ select.input{cursor:pointer}
       '</div>' +
       '<div class="section-gap"></div>' +
       '<section class="card"><div class="card-h"><div><h2>Latest registrations</h2><p>Newest students in the pool</p></div><button class="btn ghost sm" type="button" data-tab="registrations">View all</button></div>' +
-        (recent.length ? '<div class="table-wrap" style="border:0"><table style="min-width:680px"><thead><tr><th>Pass</th><th>Student</th><th>University</th><th>Events</th><th>Payment</th><th>Registered</th></tr></thead><tbody>' +
-          recent.map(r => '<tr><td class="mono">' + esc(r.student_id) + '</td><td><div class="row-title">' + esc(r.full_name) + '</div><div class="row-sub">' + esc(r.email) + '</div></td><td>' + esc(r.university_name || '—') + '<div class="row-sub">' + esc(r.university_type) + '</div></td><td><span class="chip">' + r.selected_events.length + ' selected</span></td><td>' + paymentBadge(r.payment_status) + '</td><td class="tiny">' + esc(fmtDate(r.created_at)) + '</td></tr>').join('') +
+        (recent.length ? '<div class="table-wrap" style="border:0"><table style="min-width:680px"><thead><tr><th>Ticket</th><th>Student</th><th>College</th><th>Paid</th><th>Status</th><th>Registered</th></tr></thead><tbody>' +
+          recent.map(r => '<tr><td class="mono">' + esc(r.ticket_id || '\u2014') + '</td><td><div class="row-title">' + esc(r.full_name) + '</div><div class="row-sub">' + esc(r.email) + '</div></td><td>' + esc(r.university_name || '—') + '<div class="row-sub">' + esc(r.university_type === 'geu' ? 'This university' : 'Other college') + '</div></td><td>' + esc((stats.currency_symbol || '\u20b9') + r.amount) + '</td><td>' + paymentBadge(r.status) + '</td><td class="tiny">' + esc(fmtDate(r.created_at)) + '</td></tr>').join('') +
         '</tbody></table></div>' : '<div class="empty"><b>No registrations yet</b>Students appear here as soon as they register on the website.<button class="btn" type="button" data-tab="registrations">Open registrations</button></div>') +
       '</section>' +
       '<div class="section-gap"></div>' +
@@ -777,10 +781,10 @@ select.input{cursor:pointer}
           (upcoming.length ? '<div class="timeline">' + upcoming.map(s => '<div class="tl-item" style="grid-template-columns:92px 1fr"><div class="tl-time"><b>' + esc(fmtDate(s.starts_at)) + '</b>' + esc(fmtTime(s.starts_at)) + ' – ' + esc(s.end_time || fmtTime(s.ends_at)) + '</div><div class="tl-body"><b>' + esc(s.title) + '</b><p>' + esc([s.event_title, s.venue].filter(Boolean).join(' · ') || 'Venue to be announced') + '</p></div></div>').join('') + '</div>' : '<div class="empty" style="padding:24px"><b>No upcoming activities</b>Add the first slot to the running order.</div>') +
         '</div></section>' +
         '<section class="card"><div class="card-h"><div><h2>Excel reports</h2><p>Everything the office needs</p></div></div><div class="card-b"><div class="export-grid">' +
-          exportButton('Master report', 'Every sheet, one workbook', '/api/admin/export/all.xlsx', 'XLS', 'Master.xlsx') +
-          exportButton('Students', 'Registrations + events', '/api/admin/export/registrations.xlsx', 'XLS', 'Registrations.xlsx') +
-          exportButton('Event rosters', 'One sheet per event', '/api/admin/export/events-participation.xlsx', 'XLS', 'Event-Participation.xlsx') +
-          exportButton('Stalls', 'Directory and applications', '/api/admin/export/stalls.xlsx', 'XLS', 'Stalls.xlsx') +
+          exportButton('Registrations', 'Two tabs: this university / others', '/api/admin/export/registrations.xlsx', 'XLS', 'Registrations.xlsx') +
+          exportButton('Registrations (CSV)', 'Same data as CSV', '/api/admin/export/registrations.csv', 'CSV', 'Registrations.csv') +
+          exportButton('Stalls', 'Stall directory', '/api/admin/export/stalls.xlsx', 'XLS', 'Stalls.xlsx') +
+          exportButton('Stall applications', 'Stall holders', '/api/admin/export/stall-registrations.xlsx', 'XLS', 'Stall-Applications.xlsx') +
         '</div></div></section>' +
       '</div>';
   }
@@ -792,7 +796,7 @@ select.input{cursor:pointer}
   }
   function paymentBadge(status) {
     const s = String(status || 'pending').toLowerCase();
-    if (s === 'verified' || s === 'paid') return badge('Verified', 'ok');
+    if (s === 'approved' || s === 'verified' || s === 'paid') return badge('Approved', 'ok');
     if (s === 'rejected') return badge('Rejected', 'danger');
     return badge('Pending', 'warn');
   }
@@ -1095,117 +1099,186 @@ select.input{cursor:pointer}
     closeModal(); toast(id ? 'Schedule updated.' : 'Activity added.'); renderSchedule();
   }
 
-  /* ============================== registrations ============================== */
+  /* ============================== registrations ==============================
+     Students register and pay on the website. An admin checks the payment,
+     then approves (which issues the ticket) or rejects with a reason. */
   async function renderRegistrations() {
-    const [regs, events, settings, stats] = await Promise.all([api('/api/admin/registrations'), api('/api/admin/events'), api('/api/admin/settings'), api('/api/admin/stats')]);
-    state.registrations = regs; state.events = events; state.settings = settings;
-    const totalEvents = events.length;
+    const [regs, settings, stats] = await Promise.all([
+      api('/api/admin/students'), api('/api/admin/settings'), api('/api/admin/stats')
+    ]);
+    state.registrations = regs; state.settings = settings;
+    const sym = stats.currency_symbol || '\u20b9';
+
     view.innerHTML =
-      '<div class="page-head"><div><h2>Student passes</h2><p>' + regs.length + ' registered · ' + stats.verified_registrations + ' verified · ' + stats.pending_registrations + ' pending</p></div><div class="page-actions"><button class="btn ghost" type="button" data-action="reg-new">+ Manual entry</button><button class="btn" type="button" data-action="download" data-path="/api/admin/export/all.xlsx" data-name="Daksham-Master.xlsx">Excel master</button></div></div>' +
+      '<div class="page-head"><div><h2>Fest registrations</h2><p>' + regs.length + ' registered \u00b7 ' +
+        stats.pending_registrations + ' awaiting a payment check \u00b7 ' + stats.approved_registrations + ' approved</p></div>' +
+        '<div class="page-actions"><button class="btn ghost" type="button" data-action="download" data-path="/api/admin/export/registrations.xlsx" data-name="Daksham-Registrations.xlsx">Export Excel</button></div></div>' +
       '<div class="grid four" style="margin-bottom:16px">' +
-        statCard('Total passes', stats.total_registrations, 'Website + manual', 'tone-ok') +
-        statCard('Verified', stats.verified_registrations, 'Payment checked', 'tone-info') +
-        statCard('Pending', stats.pending_registrations, 'Awaiting verification', 'tone-warn') +
-        statCard('Colleges', stats.internal_students + ' / ' + stats.external_students, 'Internal / external', '') +
+        statCard('Pending', stats.pending_registrations, 'Check the payment, then approve', 'tone-warn') +
+        statCard('Approved', stats.approved_registrations, 'Tickets issued', 'tone-ok') +
+        statCard('Revenue', sym + (stats.revenue || 0), 'Approved students only', 'tone-info') +
+        statCard('Colleges', stats.geu_students + ' / ' + stats.other_students, 'This university / other', '') +
       '</div>' +
-      '<div class="toolbar"><input type="search" id="regSearch" placeholder="Search name, email, phone, pass ID, college…"><select id="regStatus"><option value="">All payment states</option><option value="verified">Verified</option><option value="pending">Pending</option><option value="rejected">Rejected</option></select><select id="regType"><option value="">All universities</option><option value="internal">Internal</option><option value="external">External</option></select><select id="regEvent"><option value="">All events</option>' + events.map(e => '<option value="' + e.id + '">' + esc(e.title) + '</option>').join('') + '</select><span class="spacer"></span><span class="tiny" id="regCount"></span></div>' +
-      '<div class="table-wrap"><table><thead><tr><th>Pass ID</th><th>Student</th><th>University</th><th>Selected events</th><th>Payment</th><th>Source</th><th>Registered</th><th class="r">Actions</th></tr></thead><tbody id="regBody"></tbody></table></div>' +
-      '<div class="section-gap"></div>' +
-      '<div class="grid two"><section class="card"><div class="card-h"><div><h2>Export rosters</h2><p>Students grouped per event for attendance and judging</p></div><button class="btn ghost sm" type="button" data-action="download" data-path="/api/admin/export/events-participation.xlsx" data-name="Event-Participation.xlsx">All events</button></div><div class="card-b"><div class="export-grid">' +
-        events.map(e => {
-          const count = regs.reduce((n, r) => n + (r.selected_events.some(x => Number(x.id) === Number(e.id)) ? 1 : 0), 0);
-          return exportButton(e.title, count + ' participant(s)', '/api/admin/export/events/' + e.id + '/participants.xlsx', 'XLS', safe(e.slug) + '-participants.xlsx');
-        }).join('') +
-      '</div></div></section>' +
-      '<section class="card"><div class="card-h"><div><h2>Spreadsheet reports</h2><p>Download the data at any time</p></div></div><div class="card-b"><div class="export-grid">' +
-        exportButton('Master workbook', 'All sheets combined', '/api/admin/export/all.xlsx', 'XLS', 'Daksham-Master.xlsx') +
-        exportButton('Student passes', 'Pass ID + events', '/api/admin/export/registrations.xlsx', 'XLS', 'Daksham-Registrations.xlsx') +
-        exportButton('Stall applications', 'Stall holders', '/api/admin/export/stall-registrations.xlsx', 'XLS', 'Daksham-Stall-Registrations.xlsx') +
-        exportButton('CSV fallback', 'Students as CSV', '/api/admin/export/registrations.csv', 'CSV', 'Daksham-Registrations.csv') +
-      '</div><p class="help" style="margin-top:12px">Every file opens in Excel. The master workbook contains registrations, event participation, stalls, stall applications and one roster per event.</p></div></section></div>';
+      '<div class="toolbar"><input type="search" id="regSearch" placeholder="Search name, email, phone, ticket, UTR, college\u2026">' +
+        '<select id="regStatus"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="">All</option></select>' +
+        '<select id="regType"><option value="">All colleges</option><option value="geu">This university</option><option value="other">Other colleges</option></select>' +
+        '<span class="spacer"></span><span class="tiny" id="regCount"></span></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>Student</th><th>College</th><th>Paid</th><th>ID card</th><th>Status</th><th>Registered</th><th class="r">Actions</th></tr></thead><tbody id="regBody"></tbody></table></div>' +
+      '<p class="help" style="margin-top:12px">Approving a student issues a random ticket ID such as GEU-7K3QX9. Per-event rosters will be added once the event list is final.</p>';
 
     const body = $('#regBody');
-    const eventNames = id => (events.find(e => Number(e.id) === Number(id)) || {}).title || 'Event';
     const apply = () => {
       const q = $('#regSearch').value.trim().toLowerCase();
       const status = $('#regStatus').value;
       const type = $('#regType').value;
-      const ev = $('#regEvent').value;
       let shown = 0;
       Array.from(body.querySelectorAll('tr')).forEach(tr => {
-        const ok = (!q || tr.dataset.search.includes(q)) && (!status || tr.dataset.status === status) && (!type || tr.dataset.type === type) && (!ev || (tr.dataset.events || '').split(',').includes(ev));
+        if (!tr.dataset.search) return;
+        const ok = (!q || tr.dataset.search.includes(q)) && (!status || tr.dataset.status === status) && (!type || tr.dataset.type === type);
         tr.hidden = !ok; if (ok) shown++;
       });
       $('#regCount').textContent = shown + ' shown';
     };
+
     if (!regs.length) {
-      body.innerHTML = '<tr><td colspan="8"><div class="empty"><b>No student passes yet</b>Students appear here as soon as they register on the website. You can also add a walk-in manually.<button class="btn" type="button" data-action="reg-new">+ Manual entry</button></div></td></tr>';
+      body.innerHTML = '<tr><td colspan="7"><div class="empty"><b>No registrations yet</b>Students appear here as soon as they register and pay on the website.<a class="btn" href="' + attr(publicBase() + '/register.html') + '" target="_blank" rel="noopener noreferrer">Open the registration page \u2197</a></div></td></tr>';
     } else {
       body.innerHTML = regs.map(r => {
-        const evIds = r.selected_events.map(e => e.id);
-        const evTitles = r.selected_events.map(e => e.title);
-        return '<tr data-search="' + attr([r.student_id, r.full_name, r.email, r.phone, r.university_name, r.course, r.roll_number, r.city, r.payment_ref, r.source, evTitles.join(' ')].join(' ').toLowerCase()) + '" data-status="' + attr(r.payment_status) + '" data-type="' + attr(r.university_type) + '" data-events="' + attr(evIds.join(',')) + '">' +
-          '<td class="mono">' + esc(r.student_id) + '</td>' +
-          '<td><div class="row-title">' + esc(r.full_name) + '</div><div class="row-sub">' + esc(r.email) + (r.phone ? ' · ' + esc(r.phone) : '') + '</div></td>' +
-          '<td>' + esc(r.university_name || '—') + '<div class="row-sub">' + esc([r.course, r.year_of_study, r.university_type].filter(Boolean).join(' · ')) + '</div></td>' +
-          '<td><div class="chips">' + (evTitles.length ? evTitles.map(t => '<span class="chip">' + esc(t) + '</span>').join('') : '<span class="tiny">No events selected</span>') + '</div></td>' +
-          '<td><select class="input" style="padding:5px 7px;font-size:11px;width:auto" data-payment-status="' + r.id + '">' + ['pending', 'verified', 'rejected'].map(s => '<option value="' + s + '"' + (String(r.payment_status).toLowerCase() === s ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') + '</select><div class="row-sub">' + esc(r.payment_ref || 'No payment ref') + '</div></td>' +
-          '<td class="tiny">' + esc(r.source || '—') + '</td>' +
+        const badge = r.status === 'approved'
+          ? '<span class="pill tone-ok">Approved</span>'
+          : r.status === 'rejected' ? '<span class="pill tone-warn">Rejected</span>' : '<span class="pill">Pending</span>';
+        const actions = r.status === 'pending'
+          ? '<button class="btn" type="button" data-action="student-approve" data-id="' + attr(r.id) + '" data-title="' + attr(r.full_name) + '">Approve</button>' +
+            '<button class="btn danger" type="button" data-action="student-reject" data-id="' + attr(r.id) + '" data-title="' + attr(r.full_name) + '">Reject</button>'
+          : '<button class="btn ghost" type="button" data-action="student-edit" data-id="' + attr(r.id) + '">Edit</button>' +
+            '<button class="btn danger" type="button" data-action="student-delete" data-id="' + attr(r.id) + '" data-title="' + attr(r.full_name) + '">Delete</button>';
+        return '<tr data-search="' + attr([r.ticket_id, r.full_name, r.email, r.phone, r.university_name, r.enrollment_number, r.utr].join(' ').toLowerCase()) +
+            '" data-status="' + attr(r.status) + '" data-type="' + attr(r.university_type) + '">' +
+          '<td><div class="row-title">' + esc(r.full_name) + (r.ticket_id ? ' <span class="mono tiny">' + esc(r.ticket_id) + '</span>' : '') + '</div>' +
+            '<div class="row-sub">' + esc(r.email) + ' \u00b7 ' + esc(r.phone) + '</div></td>' +
+          '<td>' + esc(r.university_name || '\u2014') + '<div class="row-sub">' +
+            esc(r.university_type === 'geu' ? 'This university' : 'Other college') +
+            (r.enrollment_number ? ' \u00b7 ' + esc(r.enrollment_number) : '') + '</div></td>' +
+          '<td>' + esc(sym + r.amount) + '<div class="row-sub mono">' + esc(r.utr || '\u2014') + '</div></td>' +
+          '<td>' + (r.id_card_url
+            ? '<button class="btn ghost sm" type="button" data-action="student-idcard" data-id="' + attr(r.id) + '" data-title="' + attr(r.full_name) + '">View</button>'
+            : '<span class="tiny">None</span>') + '</td>' +
+          '<td>' + badge + (r.reject_reason ? '<div class="row-sub">' + esc(r.reject_reason) + '</div>' : '') +
+            (r.checked_in_at ? '<div class="row-sub">Checked in</div>' : '') + '</td>' +
           '<td class="tiny">' + esc(fmtDate(r.created_at)) + '</td>' +
-          '<td class="r"><div class="cell-actions"><a class="btn ghost" href="' + attr(publicBase() + '/register.html?pass=' + encodeURIComponent(r.student_id)) + '" target="_blank" rel="noopener noreferrer">Pass</a><button class="btn ghost" type="button" data-action="reg-edit" data-id="' + r.id + '">Edit</button><button class="btn danger" type="button" data-action="reg-delete" data-id="' + r.id + '" data-title="' + attr(r.full_name) + '">Delete</button></div></td></tr>';
+          '<td class="r"><div class="cell-actions">' + actions + '</div></td></tr>';
       }).join('');
     }
     $('#regSearch').addEventListener('input', apply);
     $('#regStatus').addEventListener('change', apply);
     $('#regType').addEventListener('change', apply);
-    $('#regEvent').addEventListener('change', apply);
     apply();
   }
   function safe(v) { return String(v || 'event').replace(/[^a-z0-9_-]+/gi, '-'); }
-  const GENDER_OPTIONS = [{ value: '', label: '—' }, { value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }, { value: 'other', label: 'Other' }, { value: 'prefer-not', label: 'Prefer not to say' }];
-  const YEAR_OPTIONS = [{ value: '', label: '—' }, '1st year', '2nd year', '3rd year', '4th year', '5th year', 'Postgraduate', 'PhD', 'Other'].map(v => typeof v === 'string' ? { value: v, label: v } : v);
-  function regForm(r, events) {
+
+  /* Shows the ID card photo. The image is fetched with the admin token and
+     held as a blob, so the photo is never a public URL. */
+  async function openIdCard(id, name) {
+    openModal('ID card \u00b7 ' + name, 'Check that the name and college match the registration.', '<div style="text-align:center"><p class="tiny" id="idCardMsg">Loading\u2026</p><img id="idCardImg" alt="ID card" style="max-width:100%;max-height:60vh;display:none;border:1px solid var(--line)"></div>');
+    try {
+      const res = await fetch('/api/admin/students/' + encodeURIComponent(id) + '/id-card', {
+        headers: { Authorization: 'Bearer ' + token() }
+      });
+      if (!res.ok) throw new Error('Could not load the ID card.');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const img = $('#idCardImg');
+      img.src = url;
+      img.style.display = 'block';
+      img.addEventListener('load', () => URL.revokeObjectURL(url), { once: true });
+      $('#idCardMsg').style.display = 'none';
+    } catch (err) {
+      $('#idCardMsg').textContent = err.message;
+    }
+  }
+
+  function studentForm(r) {
     const x = r || {};
-    const selected = new Set((x.selected_events || []).map(e => Number(e.id)));
-    return '<form id="regForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(x.id || '') + '"><div class="grid2">' +
+    return '<form id="studentForm" autocomplete="off"><input type="hidden" name="id" value="' + attr(x.id || '') + '"><div class="grid2">' +
       field('Full name', 'full_name', x.full_name, { required: true }) +
       field('Email', 'email', x.email, { type: 'email', required: true }) +
-      field('Phone', 'phone', x.phone, { placeholder: '10-digit mobile' }) +
-      selectField('Gender', 'gender', GENDER_OPTIONS, x.gender || '') +
-      selectField('University type', 'university_type', [{ value: 'internal', label: 'Internal · our university' }, { value: 'external', label: 'External · other university' }], x.university_type || 'external') +
-      field('University / college', 'university_name', x.university_name) +
-      field('Course', 'course', x.course, { placeholder: 'B.Tech CSE, BBA…' }) +
-      selectField('Year of study', 'year_of_study', YEAR_OPTIONS, x.year_of_study || '') +
-      field('Roll / enrolment no.', 'roll_number', x.roll_number) +
-      field('City', 'city', x.city) +
-      field('Payment reference', 'payment_ref', x.payment_ref, { placeholder: 'Transaction ID / UTR' }) +
-      selectField('Payment status', 'payment_status', [{ value: 'pending', label: 'Pending' }, { value: 'verified', label: 'Verified' }, { value: 'rejected', label: 'Rejected' }], x.payment_status || 'pending') +
-      field('Payment proof URL', 'payment_proof_url', x.payment_proof_url, { span: 'span2', placeholder: 'Link to a receipt or screenshot (optional)' }) +
-      '<div class="span2"><div class="field"><span class="field-label">Events enrolled <small>' + selected.size + ' selected</small></span><div class="check-grid">' +
-        (events || []).map(e => '<label class="checkline"><input type="checkbox" name="selected_event_ids" value="' + e.id + '"' + (selected.has(Number(e.id)) ? ' checked' : '') + '><span><b>' + esc(e.title) + '</b><small>' + esc(e.category_name || e.category) + '</small></span></label>').join('') +
-      '</div></div></div>' +
+      field('Phone', 'phone', x.phone, { placeholder: '10-digit mobile', required: true }) +
+      selectField('College', 'university_type', [{ value: 'geu', label: 'This university' }, { value: 'other', label: 'Another college' }], x.university_type || 'other') +
+      field('College / university', 'university_name', x.university_name) +
+      field('Enrolment number', 'enrollment_number', x.enrollment_number) +
+      field('Amount paid', 'amount', x.amount, { type: 'number', min: 0 }) +
+      field('UTR / transaction ID', 'utr', x.utr) +
       textarea('Internal notes', 'notes', x.notes, { rows: 2, span: 'span2' }) +
-      '</div>' + formActions(x.id ? 'Save student pass' : 'Create student pass') + '</form>';
+      '</div><p class="help">Approving or rejecting is done from the list, so a ticket is only ever issued by that step.</p>' +
+      formActions('Save registration') + '</form>';
   }
-  async function openReg(id) {
-    const events = state.events && state.events.length ? state.events : await api('/api/admin/events');
-    const r = id ? (state.registrations || []).find(x => Number(x.id) === Number(id)) : null;
-    if (id && !r) { toast('Registration not found.', 'error'); return; }
-    openModal(id ? 'Edit student pass' : 'Manual registration', id ? r.student_id : 'Add a walk-in student.', regForm(r, events), true);
+
+  async function openStudent(id) {
+    const r = (state.registrations || []).find(x => String(x.id) === String(id));
+    if (!r) { toast('Registration not found.', 'error'); return; }
+    openModal('Edit registration', r.ticket_id || r.full_name, studentForm(r), true);
   }
-  async function saveReg(form) {
+
+  async function saveStudent(form) {
     const id = fv(form, 'id');
-    const ids = $$('input[name="selected_event_ids"]:checked', form).map(el => Number(el.value));
     const body = {
-      full_name: fv(form, 'full_name'), email: fv(form, 'email'), phone: fv(form, 'phone'), gender: fv(form, 'gender'),
+      full_name: fv(form, 'full_name'), email: fv(form, 'email'), phone: fv(form, 'phone'),
       university_type: fv(form, 'university_type'), university_name: fv(form, 'university_name'),
-      course: fv(form, 'course'), year_of_study: fv(form, 'year_of_study'), roll_number: fv(form, 'roll_number'), city: fv(form, 'city'),
-      payment_ref: fv(form, 'payment_ref'), payment_proof_url: fv(form, 'payment_proof_url'),
-      payment_status: fv(form, 'payment_status'), notes: fv(form, 'notes'), selected_event_ids: ids
+      enrollment_number: fv(form, 'enrollment_number'), amount: fv(form, 'amount'),
+      utr: fv(form, 'utr'), notes: fv(form, 'notes')
     };
-    await api(id ? '/api/admin/registrations/' + id : '/api/admin/registrations', { method: id ? 'PUT' : 'POST', body });
-    closeModal(); toast(id ? 'Student pass updated.' : 'Student pass created.'); renderRegistrations();
+    await api('/api/admin/students/' + id, { method: 'PUT', body });
+    closeModal(); toast('Registration updated.'); renderRegistrations();
   }
+
+  /* ============================== check-in ==============================
+     At the gate: type or scan a ticket ID, see who it belongs to, mark them
+     in. A ticket cannot be checked in twice. */
+  async function renderCheckin() {
+    const stats = await api('/api/admin/stats');
+    view.innerHTML =
+      '<div class="page-head"><div><h2>Gate check-in</h2><p>Scan or type a ticket ID to admit a student</p></div></div>' +
+      '<div class="grid four" style="margin-bottom:16px">' +
+        statCard('Checked in', stats.checked_in, 'Students admitted so far', 'tone-ok') +
+        statCard('Approved tickets', stats.approved_registrations, 'Eligible to enter', 'tone-info') +
+      '</div>' +
+      '<section class="card"><div class="card-h"><div><h2>Ticket</h2><p>The ID printed on the student\u2019s ticket</p></div></div><div class="card-b">' +
+        '<form id="scanForm" autocomplete="off"><div class="row">' +
+          '<input class="input mono" id="scanInput" placeholder="GEU-7K3QX9" style="text-transform:uppercase;font-size:18px" autofocus>' +
+          '<button class="btn" type="submit">Look up</button>' +
+        '</div></form>' +
+        '<div id="scanResult" style="margin-top:16px"></div>' +
+      '</div></section>';
+
+    const show = (html) => { $('#scanResult').innerHTML = html; };
+    $('#scanForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const ticket = $('#scanInput').value.trim().toUpperCase();
+      if (!ticket) return;
+      show('<p class="tiny">Looking up\u2026</p>');
+      try {
+        const found = await api('/api/admin/students/scan', { method: 'POST', body: { ticket_id: ticket } });
+        const st = found.student;
+        const already = st.checked_in_at;
+        show('<div class="card"><div class="card-b">' +
+          '<div class="row-title" style="font-size:20px">' + esc(st.full_name) + '</div>' +
+          '<div class="row-sub">' + esc(st.university_name || '') + ' \u00b7 ' +
+            esc(st.university_type === 'geu' ? 'This university' : 'Other college') + '</div>' +
+          '<p style="margin:10px 0">' + (st.status === 'approved'
+            ? (already ? '<span class="pill tone-warn">Already checked in</span>' : '<span class="pill tone-ok">Approved \u00b7 may enter</span>')
+            : '<span class="pill tone-warn">Not approved \u00b7 do not admit</span>') + '</p>' +
+          (st.status === 'approved' && !already
+            ? '<button class="btn" type="button" data-action="student-checkin" data-id="' + attr(st.id) + '" data-title="' + attr(st.full_name) + '">Mark as checked in</button>'
+            : '') +
+          (already ? '<p class="tiny">Checked in at ' + esc(fmtDate(already)) + '</p>' : '') +
+        '</div></div>');
+      } catch (err) {
+        show('<div class="empty"><b>No ticket matches that ID</b>Check the spelling, or search the registrations list.</div>');
+      }
+      $('#scanInput').select();
+    });
+  }
+
   async function openImportStalls() {
     openModal('Import stall applications', 'Bring stall applications in from a CSV file.', '<form id="stallImportForm"><div class="field"><label for="stallCsvFile">CSV file</label><input class="input" id="stallCsvFile" type="file" accept=".csv,text/csv,text/plain"><textarea class="input" name="csv" id="stallImportCsv" rows="9" placeholder="Stall name,Contact person,Email,Phone,College,Transaction ID,Screenshot…" style="margin-top:8px"></textarea></div><label class="checkline"><input type="checkbox" name="verify"><span><b>Mark applications as verified</b><small>Only after checking payment.</small></span></label><div class="form-actions"><button class="btn ghost" type="button" data-action="close-modal">Cancel</button><button class="btn" type="submit">Import applications</button></div></form>');
     const file = $('#stallCsvFile');
@@ -1322,10 +1395,13 @@ select.input{cursor:pointer}
         field('Poster stamp', 'poster_stamp', s.poster_stamp, { placeholder: 'Five challenges' }) +
         field('Prize pool', 'prize_pool', s.prize_pool, { placeholder: '₹50,000' }) +
       '</div></div></section>' +
-      '<section class="card"><div class="card-h"><div><h2>Registration</h2><p>Website registration, entry fee and event selection rules</p></div></div><div class="card-b"><div class="grid2">' +
-        field('Entry fee', 'registration_fee', s.registration_fee, { placeholder: '₹250', hint: 'Shown on the homepage, event pages and registration page. Change it any time.' }) +
-        field('Minimum events', 'min_events_per_student', s.min_events_per_student, { type: 'number', min: 1 }) +
-        field('Maximum events', 'max_events_per_student', s.max_events_per_student, { type: 'number', min: 1 }) +
+      '<section class="card"><div class="card-h"><div><h2>Registration &amp; payment</h2><p>Fest fees and the UPI details students pay to</p></div></div><div class="card-b"><div class="grid2">' +
+        field('Fee \u00b7 this university', 'fee_internal', s.fee_internal, { type: 'number', min: 0, hint: 'What your own students pay for the whole fest.' }) +
+        field('Fee \u00b7 other colleges', 'fee_external', s.fee_external, { type: 'number', min: 0, hint: 'What visiting students pay.' }) +
+        field('Currency symbol', 'currency_symbol', s.currency_symbol, { placeholder: '\u20b9' }) +
+        field('UPI ID', 'upi_id', s.upi_id, { placeholder: 'yourupi@bank', hint: 'Shown as text so a student can pay without scanning.' }) +
+        field('UPI payee name', 'upi_payee_name', s.upi_payee_name, { placeholder: 'Daksham Organising Committee' }) +
+        field('UPI QR image', 'upi_qr_url', s.upi_qr_url, { span: 'span2', placeholder: '/assets/img/upi-qr.png', hint: 'Upload your QR code under Media, then paste its URL here. Students scan this image to pay.' }) +
         '<div class="span2">' + checkField('Registration open', 'registration_open', s.registration_open === undefined ? true : (s.registration_open === '1' || s.registration_open === 1 || s.registration_open === true), 'Turn off to stop new registrations on the website.') + '</div>' +
         textarea('Registration instructions', 'registration_instructions', s.registration_instructions, { rows: 4, span: 'span2' }) +
       '</div></div></section>' +
@@ -1465,11 +1541,26 @@ select.input{cursor:pointer}
       if (!confirm('Delete “' + btn.dataset.title + '” from the schedule?')) return;
       await api('/api/admin/schedule/' + btn.dataset.id, { method: 'DELETE' }); toast('Activity deleted.'); renderSchedule();
     },
-    'reg-new': () => openReg(null),
-    'reg-edit': btn => openReg(btn.dataset.id),
-    'reg-delete': async btn => {
-      if (!confirm('Delete the pass for “' + btn.dataset.title + '”? Their event selections will also be removed.')) return;
-      await api('/api/admin/registrations/' + btn.dataset.id, { method: 'DELETE' }); toast('Student pass deleted.'); renderRegistrations();
+    'student-edit': btn => openStudent(btn.dataset.id),
+    'student-idcard': btn => openIdCard(btn.dataset.id, btn.dataset.title),
+    'student-approve': async btn => {
+      if (!confirm('Approve \u201c' + btn.dataset.title + '\u201d? This issues their ticket ID.')) return;
+      const result = await api('/api/admin/students/' + btn.dataset.id + '/approve', { method: 'POST' });
+      toast('Approved \u00b7 ticket ' + result.ticket_id); renderRegistrations();
+    },
+    'student-reject': async btn => {
+      const reason = prompt('Reject \u201c' + btn.dataset.title + '\u201d?\n\nReason (optional, shown to the student):', '');
+      if (reason === null) return;
+      await api('/api/admin/students/' + btn.dataset.id + '/reject', { method: 'POST', body: { reason } });
+      toast('Registration rejected.'); renderRegistrations();
+    },
+    'student-checkin': async btn => {
+      await api('/api/admin/students/' + btn.dataset.id + '/check-in', { method: 'POST' });
+      toast(btn.dataset.title + ' checked in.'); renderCheckin();
+    },
+    'student-delete': async btn => {
+      if (!confirm('Delete the registration for \u201c' + btn.dataset.title + '\u201d? Their ID card photo is deleted too.')) return;
+      await api('/api/admin/students/' + btn.dataset.id, { method: 'DELETE' }); toast('Registration deleted.'); renderRegistrations();
     },
     'media-delete': async btn => {
       if (!confirm('Delete this image? Any content using its URL will show a broken image.')) return;
@@ -1513,7 +1604,7 @@ select.input{cursor:pointer}
     },
     annForm: saveAnn,
     slotForm: saveSlot,
-    regForm: saveReg,
+    studentForm: saveStudent,
     stallImportForm: async form => {
       const csv = fv(form, 'csv');
       if (!csv) throw new Error('Upload a CSV first.');
@@ -1554,6 +1645,7 @@ select.input{cursor:pointer}
     announcements: renderAnnouncements,
     schedule: renderSchedule,
     registrations: renderRegistrations,
+    checkin: renderCheckin,
     media: renderMedia,
     partners: renderPartners,
     settings: renderSettings
@@ -1604,12 +1696,6 @@ select.input{cursor:pointer}
 
   document.addEventListener('change', async e => {
     const t = e.target;
-    if (t.matches('[data-payment-status]')) {
-      try {
-        await api('/api/admin/registrations/' + t.dataset.paymentStatus, { method: 'PUT', body: { payment_status: t.value } });
-        toast('Payment status updated.');
-      } catch (err) { toast(err.message, 'error'); }
-    }
     if (t.matches('[data-stall-status]')) {
       try {
         await api('/api/admin/stall-registrations/' + t.dataset.stallStatus, { method: 'PUT', body: { status: t.value } });

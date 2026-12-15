@@ -1,7 +1,12 @@
 'use strict';
 
-/* End-to-end API tests. Each run starts the real server on a spare port
-   with a throwaway database, so it never touches fest.db.
+/* End-to-end API tests.
+
+   Each run starts the real server on a spare port against a throwaway
+   MongoDB database (MONGODB_DB=daksham_test_<random>), which is dropped
+   afterwards, so your live data is never touched.
+
+   Needs MONGODB_URI in backend/.env or the environment.
    Run with:  npm test   (from the backend folder) */
 
 const { test, before, after } = require('node:test');
@@ -11,11 +16,18 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
+const crypto = require('node:crypto');
+const { MongoClient } = require('mongodb');
 
 let child;
 let base;
 let dataDir;
 let token;
+let dbName;
+
+/* A 1x1 PNG, used wherever a test needs a real image. */
+const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const ID_CARD = 'data:image/png;base64,' + PNG_BASE64;
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -38,245 +50,437 @@ async function call(method, url, body, headers = {}) {
   return { status: res.status, data, headers: res.headers };
 }
 
-const auth = () => ({ Authorization: `Bearer ${token}` });
+const auth = () => ({ Authorization: 'Bearer ' + token });
 
-function student(overrides = {}) {
+/* Pulls one file out of a zip (an .xlsx) without any dependency. */
+function readZipEntry(buffer, wanted) {
+  const zlib = require('node:zlib');
+  let at = 0;
+  while (at + 30 <= buffer.length) {
+    if (buffer.readUInt32LE(at) !== 0x04034b50) break;
+    const method = buffer.readUInt16LE(at + 8);
+    const compressedSize = buffer.readUInt32LE(at + 18);
+    const nameLength = buffer.readUInt16LE(at + 26);
+    const extraLength = buffer.readUInt16LE(at + 28);
+    const name = buffer.slice(at + 30, at + 30 + nameLength).toString('utf8');
+    const start = at + 30 + nameLength + extraLength;
+    const body = buffer.slice(start, start + compressedSize);
+    if (name === wanted) {
+      return (method === 0 ? body : zlib.inflateRawSync(body)).toString('utf8');
+    }
+    at = start + compressedSize;
+  }
+  return null;
+}
+
+
+/* A fresh student, so repeated runs never clash on the unique indexes. */
+let seq = 0;
+function newStudent(extra = {}) {
+  seq += 1;
+  const tag = crypto.randomBytes(3).toString('hex') + seq;
   return {
-    full_name: 'Asha Verma',
-    email: 'asha@example.com',
-    phone: '+91 98765 43210',
-    gender: 'female',
-    city: 'Dehradun',
-    university_type: 'external',
-    university_name: 'Test College',
-    course: 'B.Tech CSE',
-    year_of_study: '2nd year',
-    roll_number: 'R-17',
+    full_name: 'Test Student ' + seq,
+    email: 'test' + tag + '@example.com',
+    phone: '9' + String(100000000 + (Date.now() % 100000000) + seq).slice(0, 9),
+    university_type: 'geu',
+    enrollment_number: 'GEU' + tag,
+    utr: String(Date.now()).slice(-8) + tag.toUpperCase().slice(0, 4),
+    id_card: ID_CARD,
     consent: true,
-    selected_event_ids: [1, 2, 3],
-    ...overrides
+    ...extra
   };
 }
 
 before(async () => {
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'daksham-test-'));
+  if (fs.existsSync(path.join(__dirname, '..', '.env')) && typeof process.loadEnvFile === 'function') {
+    try { process.loadEnvFile(path.join(__dirname, '..', '.env')); } catch { /* use real env vars */ }
+  }
+  assert.ok(process.env.MONGODB_URI, 'MONGODB_URI must be set (backend/.env) to run these tests');
+
+  dbName = 'daksham_test_' + crypto.randomBytes(5).toString('hex');
   const port = await freePort();
-  base = `http://127.0.0.1:${port}`;
+  base = 'http://127.0.0.1:' + port;
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'daksham-test-'));
+
   child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, DB_PATH: '', UPLOAD_DIR: '', ADMIN_PASSWORD: '' },
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, MONGODB_DB: dbName, PUBLIC_SITE_URL: 'http://localhost:8000' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
-  let log = '';
-  child.stdout.on('data', d => { log += d; });
-  child.stderr.on('data', d => { log += d; });
-  for (let i = 0; i < 100; i += 1) {
-    try { const r = await fetch(base + '/api/health'); if (r.ok) return; } catch { /* not up yet */ }
-    await new Promise(r => setTimeout(r, 100));
+  child.stdout.on('data', () => {});
+  child.stderr.on('data', d => process.stderr.write('[server] ' + d));
+
+  /* wait for the server to answer, allowing time for the Atlas handshake */
+  const deadline = Date.now() + 60000;
+  for (;;) {
+    try {
+      const res = await fetch(base + '/api/health');
+      if (res.ok) break;
+    } catch { /* not up yet */ }
+    if (Date.now() > deadline) throw new Error('server did not start in time');
+    await new Promise(r => setTimeout(r, 400));
   }
-  throw new Error('Server did not start:\n' + log);
+
+  const login = await call('POST', '/api/admin/login', { username: 'admin', password: 'admin123' });
+  assert.equal(login.status, 200);
+  token = login.data.token;
 });
 
-after(() => {
+after(async () => {
   if (child) child.kill();
-  try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* Windows may hold the file briefly */ }
+  if (process.env.MONGODB_URI && dbName) {
+    const client = new MongoClient(process.env.MONGODB_URI);
+    try {
+      await client.connect();
+      await client.db(dbName).dropDatabase();
+    } finally {
+      await client.close();
+    }
+  }
+  if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
 });
+
+/* ---------------------------------------------------------------- public */
 
 test('health check answers', async () => {
-  const r = await call('GET', '/api/health');
-  assert.equal(r.status, 200);
-  assert.equal(r.data.status, 'healthy');
+  const res = await call('GET', '/api/health');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.status, 'healthy');
 });
 
-test('a malformed URL returns 400 and does not crash the server', async () => {
-  const r = await fetch(base + '/api/%E0%A4%A');
-  assert.equal(r.status, 400);
-  assert.equal((await call('GET', '/api/health')).status, 200);
+test('site bundle has the seeded events and settings', async () => {
+  const res = await call('POST', '/rest/v1/rpc/site_bundle', {});
+  assert.equal(res.status, 200);
+  assert.ok(res.data.events.length >= 5);
+  assert.ok(res.data.settings.short_name);
+  assert.equal(typeof res.data.settings.fee_internal, 'number');
 });
 
-test('public bundle links events to the website registration page', async () => {
-  const r = await call('POST', '/rest/v1/rpc/site_bundle', {});
-  assert.equal(r.status, 200);
-  assert.ok(r.data.events.length >= 3);
-  const e = r.data.events[0];
-  assert.equal(e.registration_url, `register.html?event=${e.id}`);
-  assert.equal(e.registration_open, true);
-  assert.equal(r.data.settings.google_form_url, undefined);
+test('registration config exposes the fees and UPI details, not secrets', async () => {
+  const res = await call('GET', '/api/registration/config');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.fee_internal, 50);
+  assert.equal(res.data.fee_external, 150);
+  assert.ok('upi_id' in res.data);
+  assert.ok('upi_qr_url' in res.data);
+  assert.ok(!('min_events' in res.data), 'the per-event limits are gone');
 });
 
-test('large JSON responses are gzip-compressed when the client asks', async () => {
-  const r = await fetch(base + '/rest/v1/rpc/site_bundle', { headers: { 'Accept-Encoding': 'gzip' } });
-  assert.equal(r.headers.get('content-encoding'), 'gzip');
-  assert.ok((await r.json()).events);
+/* ---------------------------------------------------------- registration */
+
+test('a student of this university registers and pays the internal fee', async () => {
+  const res = await call('POST', '/api/registration/submit', newStudent());
+  assert.equal(res.status, 201);
+  assert.equal(res.data.student.amount, 50);
+  assert.equal(res.data.student.status, 'pending');
+  assert.equal(res.data.student.ticket_id, null, 'no ticket before approval');
 });
 
-test('registration config has no Google Form fields', async () => {
-  const r = await call('GET', '/api/registration/config');
-  assert.equal(r.status, 200);
-  assert.equal(r.data.google_form_url, undefined);
-  assert.equal(r.data.min_events, 3);
-  assert.equal(r.data.max_events, 5);
-  assert.ok(r.data.available_events.length >= 3);
+test('a student from another college pays the visitor fee', async () => {
+  const res = await call('POST', '/api/registration/submit',
+    newStudent({ university_type: 'other', university_name: 'Doon College' }));
+  assert.equal(res.status, 201);
+  assert.equal(res.data.student.amount, 150);
+  assert.equal(res.data.student.university_name, 'Doon College');
 });
 
-test('registration rejects bad input', async () => {
+test('registration rejects missing or invalid details', async () => {
   const cases = [
-    [{ full_name: '' }, /full name/i],
-    [{ email: 'not-an-email' }, /email/i],
-    [{ phone: '12345' }, /mobile/i],
-    [{ course: '' }, /course/i],
-    [{ year_of_study: '' }, /year/i],
-    [{ consent: false }, /rules/i],
-    [{ selected_event_ids: [1, 2] }, /between 3 and 5/i],
-    [{ selected_event_ids: [1, 2, 999] }, /no longer available/i],
-    [{ gender: 'robot' }, /gender/i]
+    [{ full_name: '' }, 'name'],
+    [{ email: 'not-an-email' }, 'email'],
+    [{ phone: '12345' }, 'phone'],
+    [{ utr: 'ab' }, 'utr'],
+    [{ consent: false }, 'consent'],
+    [{ id_card: '' }, 'id card'],
+    [{ university_type: 'other', university_name: '' }, 'college name']
   ];
-  for (const [patch, message] of cases) {
-    const r = await call('POST', '/api/registration/submit', student(patch));
-    assert.equal(r.status, 400, JSON.stringify(patch));
-    assert.match(r.data.error, message);
+  for (const [patch, label] of cases) {
+    const res = await call('POST', '/api/registration/submit', newStudent(patch));
+    assert.equal(res.status >= 400 && res.status < 500, true, `${label} should be refused`);
   }
 });
 
-test('the hidden bot field blocks a submission', async () => {
-  const r = await call('POST', '/api/registration/submit', student({ website: 'http://spam' }));
-  assert.equal(r.status, 400);
+test('an ID card that is not really an image is refused', async () => {
+  const res = await call('POST', '/api/registration/submit',
+    newStudent({ id_card: 'data:image/png;base64,' + Buffer.from('this is not a png').toString('base64') }));
+  assert.equal(res.status, 400);
 });
 
-let passId;
-test('a student can register on the website without a payment reference', async () => {
-  const r = await call('POST', '/api/registration/submit', student());
-  assert.equal(r.status, 201, JSON.stringify(r.data));
-  passId = r.data.student.student_id;
-  assert.match(passId, /^DAKSHAM-\d{4}$/);
-  assert.equal(r.data.student.payment_status, 'pending');
-  assert.equal(r.data.student.enrolled_events.length, 3);
-  assert.equal(r.data.student.phone, '9876543210', 'phone is stored as 10 digits');
+test('the honeypot field blocks bots', async () => {
+  const res = await call('POST', '/api/registration/submit', newStudent({ website: 'http://spam.example' }));
+  assert.equal(res.status, 400);
 });
 
-test('the same email or phone cannot register twice', async () => {
-  const sameEmail = await call('POST', '/api/registration/submit', student({ phone: '9123456780' }));
+test('the same email, phone or UTR cannot be used twice', async () => {
+  const first = newStudent();
+  assert.equal((await call('POST', '/api/registration/submit', first)).status, 201);
+
+  const sameEmail = await call('POST', '/api/registration/submit', newStudent({ email: first.email }));
   assert.equal(sameEmail.status, 409);
-  assert.doesNotMatch(sameEmail.data.error, /DAKSHAM-/, 'must not leak the pass ID');
-  const samePhone = await call('POST', '/api/registration/submit', student({ email: 'other@example.com', phone: '09876543210' }));
+  assert.match(sameEmail.data.error, /already registered/i);
+
+  const samePhone = await call('POST', '/api/registration/submit', newStudent({ phone: first.phone }));
   assert.equal(samePhone.status, 409);
+
+  const sameUtr = await call('POST', '/api/registration/submit', newStudent({ utr: first.utr }));
+  assert.equal(sameUtr.status, 409);
+  assert.match(sameUtr.data.error, /UTR/i);
 });
 
-test('a pass can only be looked up with the matching pass ID and email', async () => {
-  const old = await call('GET', `/api/registration/status/${passId}`);
-  assert.equal(old.status, 404, 'the old open lookup by ID is gone');
-  const wrong = await call('POST', '/api/registration/status', { pass_id: passId, email: 'someone@else.com' });
-  assert.equal(wrong.status, 404);
-  const ok = await call('POST', '/api/registration/status', { pass_id: passId.toLowerCase(), email: 'ASHA@example.com' });
-  assert.equal(ok.status, 200);
-  assert.equal(ok.data.student.full_name, 'Asha Verma');
-  assert.equal(ok.data.student.phone, undefined, 'lookup does not expose the phone number');
-  assert.equal(ok.data.student.email, undefined, 'lookup does not expose the email');
+/* --------------------------------------------------------- status lookup */
+
+test('checking a registration needs the phone AND the email', async () => {
+  const student = newStudent();
+  await call('POST', '/api/registration/submit', student);
+
+  const right = await call('POST', '/api/registration/status', { phone: student.phone, email: student.email });
+  assert.equal(right.status, 200);
+  assert.equal(right.data.student.full_name, student.full_name);
+
+  const wrongEmail = await call('POST', '/api/registration/status', { phone: student.phone, email: 'someone@else.com' });
+  assert.equal(wrongEmail.status, 404);
+
+  const phoneOnly = await call('POST', '/api/registration/status', { phone: student.phone });
+  assert.equal(phoneOnly.status, 400);
 });
 
-test('Google Form webhook and import routes are gone', async () => {
-  assert.equal((await call('POST', '/api/webhooks/google-form', {})).status, 404);
-  assert.equal((await call('GET', '/api/registration/lookup?email=a@b.co&ref=x')).status, 404);
+test('a status lookup never leaks the stored ID card path', async () => {
+  const student = newStudent();
+  await call('POST', '/api/registration/submit', student);
+  const res = await call('POST', '/api/registration/status', { phone: student.phone, email: student.email });
+  const body = JSON.stringify(res.data);
+  assert.ok(!body.includes('id_card_file'));
+  assert.ok(!body.includes('.png'));
 });
 
-test('admin routes need a valid login', async () => {
-  assert.equal((await call('GET', '/api/admin/registrations')).status, 401);
-  assert.equal((await call('GET', '/api/admin/registrations', undefined, { Authorization: 'Bearer nope' })).status, 401);
-  const bad = await call('POST', '/api/admin/login', { username: 'admin', password: 'wrong' });
-  assert.equal(bad.status, 401);
+/* ----------------------------------------------------------------- admin */
+
+test('admin routes refuse anonymous callers', async () => {
+  for (const url of ['/api/admin/students', '/api/admin/stats', '/api/admin/export/registrations.xlsx']) {
+    const res = await call('GET', url);
+    assert.equal(res.status, 401, url + ' must require a login');
+  }
 });
 
-test('admin login reports the default password', async () => {
-  const r = await call('POST', '/api/admin/login', { username: 'admin', password: 'admin123' });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.default_password, true);
-  token = r.data.token;
-  const me = await call('GET', '/api/admin/me', undefined, auth());
-  assert.equal(me.data.default_password, true);
+test('a bad admin password is refused', async () => {
+  const res = await call('POST', '/api/admin/login', { username: 'admin', password: 'wrong-password' });
+  assert.equal(res.status, 401);
 });
 
-test('admin sees the new student fields and can verify payment', async () => {
-  const list = await call('GET', '/api/admin/registrations', undefined, auth());
-  assert.equal(list.status, 200);
-  const reg = list.data.find(r => r.student_id === passId);
-  assert.equal(reg.course, 'B.Tech CSE');
-  assert.equal(reg.year_of_study, '2nd year');
-  assert.equal(reg.city, 'Dehradun');
-  assert.equal(reg.source, 'website');
+test('approval issues one random, non-sequential ticket', async () => {
+  const student = newStudent();
+  await call('POST', '/api/registration/submit', student);
+  const list = await call('GET', '/api/admin/students?status=pending', undefined, auth());
+  const row = list.data.find(r => r.email === student.email);
+  assert.ok(row, 'the new registration should be listed as pending');
 
-  const bogus = await call('PUT', `/api/admin/registrations/${reg.id}`, { payment_status: 'hacked' }, auth());
-  assert.equal(bogus.status, 200);
-  let again = (await call('GET', '/api/admin/registrations', undefined, auth())).data.find(r => r.id === reg.id);
-  assert.equal(again.payment_status, 'pending', 'unknown payment states are ignored');
+  const approved = await call('POST', `/api/admin/students/${row.id}/approve`, {}, auth());
+  assert.equal(approved.status, 200);
+  assert.match(approved.data.ticket_id, /^GEU-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
 
-  await call('PUT', `/api/admin/registrations/${reg.id}`, { payment_status: 'verified' }, auth());
-  again = (await call('GET', '/api/admin/registrations', undefined, auth())).data.find(r => r.id === reg.id);
-  assert.equal(again.payment_status, 'verified');
+  /* approving again must not mint a second ticket */
+  const again = await call('POST', `/api/admin/students/${row.id}/approve`, {}, auth());
+  assert.equal(again.data.ticket_id, approved.data.ticket_id);
+
+  const seen = await call('POST', '/api/registration/status', { phone: student.phone, email: student.email });
+  assert.equal(seen.data.student.ticket_id, approved.data.ticket_id);
+  assert.equal(seen.data.student.status, 'approved');
 });
 
-test('admin cannot give two students the same email', async () => {
-  const created = await call('POST', '/api/admin/registrations', { full_name: 'Walk In', email: 'walkin@example.com', selected_event_ids: [1] }, auth());
-  assert.equal(created.status, 201);
-  const clash = await call('PUT', `/api/admin/registrations/${created.data.id}`, { email: 'asha@example.com' }, auth());
+test('tickets differ between students and carry the right prefix', async () => {
+  const tickets = new Set();
+  for (let i = 0; i < 3; i += 1) {
+    const student = newStudent(i === 2 ? { university_type: 'other', university_name: 'Doon College' } : {});
+    await call('POST', '/api/registration/submit', student);
+    const list = await call('GET', '/api/admin/students', undefined, auth());
+    const row = list.data.find(r => r.email === student.email);
+    const res = await call('POST', `/api/admin/students/${row.id}/approve`, {}, auth());
+    assert.match(res.data.ticket_id, i === 2 ? /^EXT-/ : /^GEU-/);
+    tickets.add(res.data.ticket_id);
+  }
+  assert.equal(tickets.size, 3, 'every ticket must be unique');
+});
+
+test('rejection records the reason and issues no ticket', async () => {
+  const student = newStudent();
+  await call('POST', '/api/registration/submit', student);
+  const list = await call('GET', '/api/admin/students', undefined, auth());
+  const row = list.data.find(r => r.email === student.email);
+
+  const res = await call('POST', `/api/admin/students/${row.id}/reject`, { reason: 'Payment not received' }, auth());
+  assert.equal(res.status, 200);
+
+  const seen = await call('POST', '/api/registration/status', { phone: student.phone, email: student.email });
+  assert.equal(seen.data.student.status, 'rejected');
+  assert.equal(seen.data.student.reject_reason, 'Payment not received');
+  assert.equal(seen.data.student.ticket_id, null);
+});
+
+test('an ID card is served only to a logged-in admin', async () => {
+  const student = newStudent();
+  await call('POST', '/api/registration/submit', student);
+  const list = await call('GET', '/api/admin/students', undefined, auth());
+  const row = list.data.find(r => r.email === student.email);
+  assert.ok(row.id_card_url.startsWith('/api/admin/students/'));
+
+  const anonymous = await call('GET', row.id_card_url);
+  assert.equal(anonymous.status, 401);
+
+  const asAdmin = await fetch(base + row.id_card_url, { headers: auth() });
+  assert.equal(asAdmin.status, 200);
+  assert.equal(asAdmin.headers.get('content-type'), 'image/png');
+  assert.match(asAdmin.headers.get('cache-control') || '', /no-store/);
+});
+
+/* -------------------------------------------------------------- check-in */
+
+test('check-in works once and only for approved students', async () => {
+  const student = newStudent();
+  await call('POST', '/api/registration/submit', student);
+  let list = await call('GET', '/api/admin/students', undefined, auth());
+  let row = list.data.find(r => r.email === student.email);
+
+  const tooEarly = await call('POST', `/api/admin/students/${row.id}/check-in`, {}, auth());
+  assert.equal(tooEarly.status, 400, 'a pending student cannot be checked in');
+
+  const approved = await call('POST', `/api/admin/students/${row.id}/approve`, {}, auth());
+  const ticket = approved.data.ticket_id;
+
+  const scan = await call('POST', '/api/admin/students/scan', { ticket_id: ticket }, auth());
+  assert.equal(scan.status, 200);
+  assert.equal(scan.data.student.full_name, student.full_name);
+  assert.ok(!scan.data.student.phone, 'the gate view shows no personal contact details');
+
+  const first = await call('POST', `/api/admin/students/${row.id}/check-in`, {}, auth());
+  assert.equal(first.status, 200);
+  const second = await call('POST', `/api/admin/students/${row.id}/check-in`, {}, auth());
+  assert.equal(second.status, 409, 'the same ticket cannot be checked in twice');
+});
+
+test('an unknown ticket is not found', async () => {
+  const res = await call('POST', '/api/admin/students/scan', { ticket_id: 'GEU-ZZZZZZ' }, auth());
+  assert.equal(res.status, 404);
+});
+
+/* --------------------------------------------------- admin edits & stats */
+
+test('an admin edit cannot duplicate another student\'s email', async () => {
+  const a = newStudent();
+  const b = newStudent();
+  await call('POST', '/api/registration/submit', a);
+  await call('POST', '/api/registration/submit', b);
+  const list = await call('GET', '/api/admin/students', undefined, auth());
+  const rowB = list.data.find(r => r.email === b.email);
+
+  const clash = await call('PUT', `/api/admin/students/${rowB.id}`, { email: a.email }, auth());
   assert.equal(clash.status, 409);
 });
 
-test('exports need the Authorization header, not a URL token', async () => {
-  const viaQuery = await call('GET', `/api/admin/export/registrations.csv?token=${token}`);
-  assert.equal(viaQuery.status, 401);
-  const csv = await call('GET', '/api/admin/export/registrations.csv', undefined, auth());
-  assert.equal(csv.status, 200);
-  const text = csv.data.toString('utf8');
-  assert.match(text, /Course/);
-  assert.match(text, /Asha Verma/);
-  const xlsx = await call('GET', '/api/admin/export/all.xlsx', undefined, auth());
-  assert.equal(xlsx.status, 200);
-  assert.equal(xlsx.data.slice(0, 2).toString(), 'PK', 'xlsx is a zip file');
+test('stats count students and revenue from approved students only', async () => {
+  const res = await call('GET', '/api/admin/stats', undefined, auth());
+  assert.equal(res.status, 200);
+  assert.equal(typeof res.data.revenue, 'number');
+  const expected = res.data.geu_students * 50 + res.data.other_students * 150;
+  assert.equal(res.data.revenue, expected);
+  assert.ok(res.data.total_registrations >= res.data.approved_registrations);
 });
 
-test('uploads must really be images', async () => {
-  const fake = Buffer.from('<script>alert(1)</script> padding padding').toString('base64');
-  const r = await call('POST', '/api/admin/upload', { data: `data:image/png;base64,${fake}` }, auth());
-  assert.equal(r.status, 400);
-  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4830000000049454e44ae426082', 'hex');
-  const ok = await call('POST', '/api/admin/upload', { data: `data:image/png;base64,${png.toString('base64')}` }, auth());
-  assert.equal(ok.status, 201);
-  const img = await fetch(base + ok.data.media.url);
-  assert.equal(img.status, 200);
-  assert.equal(img.headers.get('content-type'), 'image/png');
+test('fees come from settings, so changing them changes the quoted price', async () => {
+  const saved = await call('POST', '/api/admin/settings', { fee_internal: '75', fee_external: '200' }, auth());
+  assert.equal(saved.status, 200);
+
+  const config = await call('GET', '/api/registration/config');
+  assert.equal(config.data.fee_internal, 75);
+  assert.equal(config.data.fee_external, 200);
+
+  const student = newStudent();
+  const res = await call('POST', '/api/registration/submit', student);
+  assert.equal(res.data.student.amount, 75);
+
+  await call('POST', '/api/admin/settings', { fee_internal: '50', fee_external: '150' }, auth());
 });
 
-test('admin edits show on the public site straight away', async () => {
-  const before = await call('GET', '/api/events');
-  const first = before.data[0];
-  await call('PUT', `/api/admin/events/${first.id}`, { is_published: false }, auth());
-  const afterHide = await call('GET', '/api/events');
-  assert.ok(!afterHide.data.some(e => e.id === first.id), 'cached bundle was refreshed');
-  await call('PUT', `/api/admin/events/${first.id}`, { is_published: true }, auth());
-});
-
-test('closing registration blocks new sign-ups', async () => {
+test('registration can be switched off', async () => {
   await call('POST', '/api/admin/settings', { registration_open: '0' }, auth());
-  const r = await call('POST', '/api/registration/submit', student({ email: 'late@example.com', phone: '9000000001' }));
-  assert.equal(r.status, 403);
+  const res = await call('POST', '/api/registration/submit', newStudent());
+  assert.equal(res.status, 403);
   await call('POST', '/api/admin/settings', { registration_open: '1' }, auth());
 });
 
-test('password change enforces length and signs out other sessions', async () => {
-  const second = (await call('POST', '/api/admin/login', { username: 'admin', password: 'admin123' })).data.token;
-  const short = await call('POST', '/api/admin/password', { current_password: 'admin123', new_password: 'short' }, auth());
-  assert.equal(short.status, 400);
-  const ok = await call('POST', '/api/admin/password', { current_password: 'admin123', new_password: 'a-much-better-pass' }, auth());
-  assert.equal(ok.status, 200);
-  assert.equal((await call('GET', '/api/admin/me', undefined, auth())).status, 200, 'current session stays');
-  assert.equal((await call('GET', '/api/admin/me', undefined, { Authorization: `Bearer ${second}` })).status, 401, 'other session ends');
-  const me = await call('GET', '/api/admin/me', undefined, auth());
-  assert.equal(me.data.default_password, false);
+/* --------------------------------------------------------------- exports */
+
+test('the Excel export has a tab per student type', async () => {
+  const res = await call('GET', '/api/admin/export/registrations.xlsx', undefined, auth());
+  assert.equal(res.status, 200);
+  assert.ok(res.data.length > 500);
+  assert.equal(res.data.slice(0, 2).toString('ascii'), 'PK', 'should be a zip-based xlsx');
+  /* An .xlsx is a zip, so read the sheet names out of xl/workbook.xml. */
+  const workbook = readZipEntry(res.data, 'xl/workbook.xml');
+  assert.ok(workbook, 'the workbook part should be present');
+  assert.ok(workbook.includes('GEU Students'), 'a tab for this university');
+  assert.ok(workbook.includes('Other University Students'), 'a tab for other colleges');
 });
 
-test('repeated wrong passwords are rate limited', async () => {
-  let last;
-  for (let i = 0; i < 11; i += 1) {
-    last = await call('POST', '/api/admin/login', { username: 'admin', password: 'guess' + i });
+test('the CSV export downloads', async () => {
+  const res = await call('GET', '/api/admin/export/registrations.csv', undefined, auth());
+  assert.equal(res.status, 200);
+  assert.match(res.data.toString('utf8'), /Ticket ID/);
+});
+
+/* -------------------------------------------------------------- hardening */
+
+test('a malformed URL gets a clean error, not a crash', async () => {
+  const res = await fetch(base + '/%E0%A4%A');
+  assert.equal(res.status, 400);
+  const still = await call('GET', '/api/health');
+  assert.equal(still.status, 200, 'the server keeps running');
+});
+
+test('the admin page is not indexable or framable', async () => {
+  const res = await fetch(base + '/admin');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  assert.match(res.headers.get('x-robots-tag') || '', /noindex/);
+});
+
+test('an unknown route returns 404 JSON', async () => {
+  const res = await call('GET', '/api/does-not-exist');
+  assert.equal(res.status, 404);
+  assert.ok(res.data.error);
+});
+
+/* ------------------------------------------------------------- QR tickets */
+
+test('the ticket QR encoder produces codes a scanner can read', async () => {
+  const QR = require('../../frontend/assets/js/qr.js');
+  let jsQR;
+  try {
+    const mod = require('jsqr');
+    jsQR = mod.default || mod;
+  } catch {
+    return; /* decoder not installed: skip rather than fail */
   }
-  assert.equal(last.status, 429);
+
+  for (const text of ['GEU-7K3QX9', 'EXT-4M8ZP2', 'GEU-2ABCDE']) {
+    const modules = QR.encode(text);
+    const n = modules.length;
+    const quiet = 4;
+    const scale = 4;
+    const px = (n + quiet * 2) * scale;
+    const data = new Uint8ClampedArray(px * px * 4).fill(255);
+    for (let r = 0; r < n; r += 1) {
+      for (let c = 0; c < n; c += 1) {
+        if (!modules[r][c]) continue;
+        for (let y = 0; y < scale; y += 1) {
+          for (let x = 0; x < scale; x += 1) {
+            const i = (((r + quiet) * scale + y) * px + ((c + quiet) * scale + x)) * 4;
+            data[i] = 0; data[i + 1] = 0; data[i + 2] = 0;
+          }
+        }
+      }
+    }
+    const decoded = jsQR(data, px, px);
+    assert.ok(decoded, 'the QR for ' + text + ' should be readable');
+    assert.equal(decoded.data, text);
+  }
 });

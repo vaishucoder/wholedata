@@ -16,5 +16,11 @@
   "license": "ISC",
   "engines": {
     "node": ">=22.5"
+  },
+  "dependencies": {
+    "mongodb": "^7.10.0"
+  },
+  "devDependencies": {
+    "jsqr": "^1.4.0"
   }
 }

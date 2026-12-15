@@ -8,19 +8,28 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 
 const {
-  db, UPLOAD_DIR, DEFAULT_ADMIN_PASSWORD, initDb, verifyPassword, hashPassword, transaction,
-  getSettings, getSetting, setSetting, saveSettings, nextStudentId, nowIso
+  col, UPLOAD_DIR, ID_CARD_DIR, DEFAULT_ADMIN_PASSWORD, initDb, verifyPassword, hashPassword,
+  withTransaction, nextId, nextTicketId, getSettings, getSetting, saveSettings, nowIso
 } = require('./src/db.js');
 const {
   buildBundle: buildBundleFresh, computeHomepage, settingsObject, toIso, parseArray, bool, int, slugify
 } = require('./src/bundle.js');
+const { ObjectId } = require('mongodb');
 const { parseCsv, toCsv } = require('./src/csv.js');
 const { buildXlsx } = require('./src/xlsx.js');
 
-initDb();
+/* The database connects asynchronously. Requests that arrive before it is
+   ready wait on this promise rather than failing. */
+let dbReady = initDb();
+dbReady.catch(err => {
+  console.error('[DB] Could not connect to MongoDB:', err.message);
+});
 
 const PORT = Number(process.env.PORT || 5000);
 const PUBLIC_SITE_URL = process.env.PUBLIC_SITE_URL || 'http://localhost:8000';
+// Campus networks often put many students behind one public IP. Keep this
+// configurable so the limit can match the actual registration traffic.
+const REGISTRATION_RATE_LIMIT = Math.max(1, Number.parseInt(process.env.REGISTRATION_RATE_LIMIT || '300', 10) || 300);
 const MAX_BODY = 8 * 1024 * 1024; // a 5 MB image grows by a third as base64
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 const BUNDLE_TTL_MS = 15 * 1000;
@@ -40,10 +49,10 @@ const CORS_HEADERS = {
    Every public page asks for the whole bundle. Building it runs several
    queries, so keep the result briefly and drop it whenever an admin saves. */
 let bundleCache = null;
-function buildBundle(options) {
+async function buildBundle(options) {
   if (options && options.publishedOnly === false) return buildBundleFresh(options);
   if (bundleCache && Date.now() - bundleCache.at < BUNDLE_TTL_MS) return bundleCache.data;
-  const data = buildBundleFresh();
+  const data = await buildBundleFresh();
   bundleCache = { at: Date.now(), data };
   return data;
 }
@@ -163,41 +172,36 @@ function bearerToken(req) {
   return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 }
 
-function sqliteTime(value) {
-  const t = Date.parse(String(value || '').replace(' ', 'T') + 'Z');
-  return isNaN(t) ? 0 : t;
-}
-
-function dropSession(token) {
+async function dropSession(token) {
   sessions.delete(token);
-  db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(token);
+  await col('admin_sessions').deleteOne({ _id: token });
 }
 
 /* Sessions live for SESSION_TTL_MS after login. They survive restarts
    because they are stored in the database, and expired rows are removed. */
-function sessionFor(token) {
+async function sessionFor(token) {
   if (!token) return null;
   let s = sessions.get(token);
   if (!s) {
-    const row = db.prepare('SELECT token, username, created_at FROM admin_sessions WHERE token = ?').get(token);
+    const row = await col('admin_sessions').findOne({ _id: token });
     if (!row) return null;
-    s = { username: row.username, loginTime: sqliteTime(row.created_at) };
+    s = { username: row.username, loginTime: Date.parse(row.created_at) || 0 };
     sessions.set(token, s);
   }
   if (Date.now() - s.loginTime > SESSION_TTL_MS) {
-    dropSession(token);
+    await dropSession(token);
     return null;
   }
   return s;
 }
 
-function requireAdmin(req, res) {
+async function requireAdmin(req, res) {
   const token = bearerToken(req);
   if (!token) {
     sendJson(res, 401, { error: 'Unauthorized: admin token required.' });
     return false;
   }
-  const session = sessionFor(token);
+  const session = await sessionFor(token);
   if (!session) {
     sendJson(res, 401, { error: 'Session expired. Please log in again.' });
     return false;
@@ -206,14 +210,14 @@ function requireAdmin(req, res) {
   return true;
 }
 
-function pruneSessions() {
-  const cutoff = new Date(Date.now() - SESSION_TTL_MS).toISOString().replace('T', ' ').slice(0, 19);
-  db.prepare('DELETE FROM admin_sessions WHERE created_at < ?').run(cutoff);
+async function pruneSessions() {
+  const cutoff = new Date(Date.now() - SESSION_TTL_MS).toISOString();
+  await col('admin_sessions').deleteMany({ created_at: { $lt: cutoff } });
   for (const [token, s] of sessions) if (Date.now() - s.loginTime > SESSION_TTL_MS) sessions.delete(token);
 }
 
-function usingDefaultPassword(username = 'admin') {
-  const admin = db.prepare('SELECT password_hash FROM admins WHERE username = ?').get(username);
+async function usingDefaultPassword(username = 'admin') {
+  const admin = await col('admins').findOne({ username }, { projection: { password_hash: 1 } });
   return !!admin && verifyPassword(DEFAULT_ADMIN_PASSWORD, admin.password_hash);
 }
 
@@ -228,8 +232,6 @@ function looksLikeImage(buf, mime) {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PAYMENT_STATES = new Set(['pending', 'verified', 'rejected']);
-const GENDERS = new Set(['', 'female', 'male', 'other', 'prefer-not']);
 
 /* Indian mobile numbers: accepts +91 / 0 prefixes, spaces and dashes,
    and stores the plain 10 digits. Returns '' when the number is invalid. */
@@ -238,15 +240,6 @@ function normalisePhone(value) {
   if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
   if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
   return /^[6-9]\d{9}$/.test(digits) ? digits : '';
-}
-
-function paymentState(value, fallback = 'pending') {
-  const v = cleanString(value, 20).toLowerCase();
-  return PAYMENT_STATES.has(v) ? v : fallback;
-}
-
-function universityType(value) {
-  return cleanString(value, 40) === 'internal' ? 'internal' : 'external';
 }
 
 function cleanString(value, max = 5000) {
@@ -272,13 +265,12 @@ function jsonArray(value) {
   return [];
 }
 
-function uniqueSlug(base, table, id) {
-  let root = slugify(base);
+async function uniqueSlug(base, collection, id) {
+  const root = slugify(base);
   let candidate = root;
   let n = 2;
-  const stmt = db.prepare(`SELECT id FROM ${table} WHERE slug = ?`);
   while (true) {
-    const found = stmt.get(candidate);
+    const found = await col(collection).findOne({ slug: candidate }, { projection: { id: 1 } });
     if (!found || (id && Number(found.id) === Number(id))) return candidate;
     candidate = `${root}-${n}`;
     n += 1;
@@ -289,8 +281,8 @@ function isoOrNull(value) {
   return value ? toIso(value) : null;
 }
 
-function dayLabelFor(dateStr) {
-  const start = getSetting('start_date', '');
+async function dayLabelFor(dateStr) {
+  const start = await getSetting('start_date', '');
   if (!start || !dateStr) return 'Day 1';
   const startDate = new Date(String(start).slice(0, 10) + 'T00:00:00Z');
   const thisDate = new Date(String(dateStr).slice(0, 10) + 'T00:00:00Z');
@@ -351,125 +343,310 @@ function headerMap(headers) {
   return map;
 }
 
-function findRegistrationByEmail(email) {
-  return db.prepare('SELECT * FROM registrations WHERE lower(email) = lower(?)').get(email);
-}
-
 /* =====================================================================
-   read models for admin tables and exports
+   students: fest registration, payment check and tickets
    ===================================================================== */
 
-function registrationsWithEvents() {
-  const regs = db.prepare('SELECT * FROM registrations ORDER BY id DESC').all();
-  const links = db.prepare('SELECT * FROM student_events ORDER BY id ASC').all();
-  const map = new Map();
-  for (const link of links) {
-    if (!map.has(link.student_id)) map.set(link.student_id, []);
-    map.get(link.student_id).push({ id: link.event_id, title: link.event_title });
+const UNIVERSITY_TYPES = new Set(['geu', 'other']);
+const STUDENT_STATES = new Set(['pending', 'approved', 'rejected']);
+
+/* 'geu' = this university's own students, 'other' = any outside college. */
+function universityType(value) {
+  const v = cleanString(value, 20).toLowerCase();
+  return UNIVERSITY_TYPES.has(v) ? v : 'other';
+}
+
+function studentState(value, fallback = 'pending') {
+  const v = cleanString(value, 20).toLowerCase();
+  return STUDENT_STATES.has(v) ? v : fallback;
+}
+
+/* A UTR / transaction reference as printed by UPI apps: 12 digits for most
+   banks, but other lengths exist, so accept 6-30 letters and digits. */
+function normaliseUtr(value) {
+  const v = cleanString(value, 40).toUpperCase().replace(/[\s-]+/g, '');
+  return /^[A-Z0-9]{6,30}$/.test(v) ? v : '';
+}
+
+/* The fee each student type pays, read live from Fest Settings. */
+function feeFor(settings, type) {
+  const raw = type === 'geu' ? settings.fee_internal : settings.fee_external;
+  const amount = Number(String(raw == null ? '' : raw).replace(/[^0-9.]/g, ''));
+  if (Number.isFinite(amount) && amount >= 0) return Math.round(amount);
+  return type === 'geu' ? 50 : 150;
+}
+
+async function paymentConfig() {
+  const settings = await getSettings();
+  return {
+    settings,
+    fee_internal: feeFor(settings, 'geu'),
+    fee_external: feeFor(settings, 'other'),
+    currency_symbol: cleanString(settings.currency_symbol, 5) || '\u20b9',
+    upi_id: cleanString(settings.upi_id, 120),
+    upi_payee_name: cleanString(settings.upi_payee_name, 120),
+    upi_qr_url: cleanString(settings.upi_qr_url, 1000)
+  };
+}
+
+/* What a student may see about their own registration. Never includes the
+   stored ID card path or another student's details. */
+function selfView(student) {
+  return {
+    ticket_id: student.ticket_id || null,
+    full_name: student.full_name,
+    email: student.email,
+    phone: student.phone,
+    university_type: student.university_type,
+    university_name: student.university_name || '',
+    enrollment_number: student.enrollment_number || '',
+    amount: student.amount,
+    utr: student.utr || '',
+    status: student.status,
+    reject_reason: student.status === 'rejected' ? (student.reject_reason || '') : '',
+    checked_in_at: student.checked_in_at || null,
+    created_at: student.created_at
+  };
+}
+
+/* Saves an ID card photo outside the public folder, under a random name. */
+function saveIdCard(dataUrl) {
+  const match = String(dataUrl || '').match(/^data:([a-z0-9/+.-]+);base64,(.+)$/i);
+  if (!match) throw new HttpError(400, 'Upload a photo of your college ID card.');
+  const mime = match[1].toLowerCase();
+  const allowed = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+  if (!allowed[mime]) throw new HttpError(400, 'The ID card must be a JPG, PNG or WebP image.');
+  const raw = Buffer.from(match[2], 'base64');
+  if (!raw.length) throw new HttpError(400, 'The ID card image is empty.');
+  if (raw.length > 3 * 1024 * 1024) throw new HttpError(413, 'Keep the ID card photo under 3 MB.');
+  if (!looksLikeImage(raw, mime)) throw new HttpError(400, 'That file is not a valid image.');
+  const filename = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${allowed[mime]}`;
+  fs.writeFileSync(path.join(ID_CARD_DIR, filename), raw);
+  return filename;
+}
+
+/* ---------- public: register for the fest ---------- */
+async function submitRegistration(body) {
+  const config = await paymentConfig();
+  const settings = config.settings;
+  if (settings.registration_open !== undefined && !bool(settings.registration_open)) {
+    throw new HttpError(403, 'Registration is currently closed.');
   }
-  return regs.map(r => ({
-    ...r,
-    selected_events: map.get(r.student_id) || []
+
+  /* Bots fill every field; people never see this one. */
+  if (cleanString(body.website, 200)) throw new HttpError(400, 'Could not submit the form. Please try again.');
+
+  const fullName = cleanString(body.full_name, 120).replace(/\s+/g, ' ');
+  const email = cleanString(body.email, 200).toLowerCase();
+  const phone = normalisePhone(body.phone);
+  const uniType = universityType(body.university_type);
+  const homeCollege = cleanString(settings.college_name, 200) || 'Graphic Era University';
+  const universityName = uniType === 'geu' ? homeCollege : cleanString(body.university_name, 200);
+  const enrollment = cleanString(body.enrollment_number, 60);
+  const utr = normaliseUtr(body.utr);
+
+  if (fullName.length < 2) throw new HttpError(400, 'Enter your full name.');
+  if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Enter a valid email address.');
+  if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
+  if (!universityName) throw new HttpError(400, 'Enter your college or university name.');
+  if (!utr) throw new HttpError(400, 'Enter the UTR / transaction ID from your payment app.');
+  if (!bool(body.consent)) throw new HttpError(400, 'Please accept the fest rules to continue.');
+
+  /* Check for duplicates before writing the image to disk. */
+  const existing = await col('students').findOne(
+    { $or: [{ email }, { phone }] },
+    { projection: { email: 1, phone: 1 } }
+  );
+  if (existing) {
+    throw new HttpError(409, existing.email === email
+      ? 'This email is already registered. Use \u201cCheck my registration\u201d to see its status.'
+      : 'This mobile number is already registered. Use \u201cCheck my registration\u201d to see its status.');
+  }
+  if (await col('students').findOne({ utr }, { projection: { _id: 1 } })) {
+    throw new HttpError(409, 'That UTR / transaction ID has already been used. Check the number and try again.');
+  }
+
+  const idCard = saveIdCard(body.id_card);
+  const amount = uniType === 'geu' ? config.fee_internal : config.fee_external;
+  const now = nowIso();
+
+  const doc = {
+    ticket_id: null,
+    full_name: fullName,
+    email,
+    phone,
+    university_type: uniType,
+    university_name: universityName,
+    enrollment_number: enrollment,
+    id_card_file: idCard,
+    amount,
+    utr,
+    status: 'pending',
+    reject_reason: '',
+    reviewed_at: null,
+    reviewed_by: '',
+    checked_in_at: null,
+    source: 'website',
+    notes: '',
+    created_at: now,
+    updated_at: now
+  };
+
+  try {
+    await col('students').insertOne(doc);
+  } catch (err) {
+    /* A unique index rejected it: another request got in first. */
+    try { fs.unlinkSync(path.join(ID_CARD_DIR, idCard)); } catch { /* already gone */ }
+    if (err && err.code === 11000) {
+      const key = Object.keys(err.keyPattern || {})[0] || '';
+      if (key === 'utr') throw new HttpError(409, 'That UTR / transaction ID has already been used.');
+      throw new HttpError(409, 'This email or mobile number is already registered.');
+    }
+    throw err;
+  }
+
+  return {
+    success: true,
+    message: 'Registration received. The organisers will check your payment and issue your ticket ID.',
+    student: selfView(doc)
+  };
+}
+
+/* ---------- public: check my registration ----------
+   Needs the phone number AND the email used to register, so nobody can read
+   another student's details. */
+async function lookupRegistration(body) {
+  const phone = normalisePhone(body.phone);
+  const email = cleanString(body.email, 200).toLowerCase();
+  const enrollment = cleanString(body.enrollment_number, 60);
+  if (!phone) throw new HttpError(400, 'Enter the mobile number you registered with.');
+  if (!email && !enrollment) throw new HttpError(400, 'Enter your email address or your enrolment number.');
+
+  const query = { phone };
+  if (email) query.email = email;
+  else query.enrollment_number = enrollment;
+
+  const student = await col('students').findOne(query);
+  if (!student) throw new HttpError(404, 'No registration matches those details.');
+  return { found: true, student: selfView(student) };
+}
+
+/* ---------- admin: approve / reject ----------
+   The ticket ID is created only on approval, inside a transaction, so a
+   student can never end up with two tickets. */
+async function approveStudent(student, adminName) {
+  if (student.status === 'approved' && student.ticket_id) {
+    return { success: true, message: 'Already approved.', ticket_id: student.ticket_id };
+  }
+  const ticket = await nextTicketId(student.university_type);
+  const result = await col('students').findOneAndUpdate(
+    { _id: student._id, $or: [{ ticket_id: null }, { ticket_id: { $exists: false } }] },
+    {
+      $set: {
+        ticket_id: ticket,
+        status: 'approved',
+        reject_reason: '',
+        reviewed_at: nowIso(),
+        reviewed_by: adminName || 'admin',
+        updated_at: nowIso()
+      }
+    },
+    { returnDocument: 'after' }
+  );
+  const updated = result && result.value ? result.value : result;
+  if (!updated) {
+    /* Another admin approved it a moment ago: report that ticket. */
+    const fresh = await col('students').findOne({ _id: student._id });
+    return { success: true, message: 'Already approved.', ticket_id: fresh ? fresh.ticket_id : null };
+  }
+  return { success: true, message: `Approved. Ticket ${updated.ticket_id} issued.`, ticket_id: updated.ticket_id };
+}
+
+async function rejectStudent(student, reason, adminName) {
+  await col('students').updateOne({ _id: student._id }, {
+    $set: {
+      status: 'rejected',
+      reject_reason: cleanString(reason, 500),
+      reviewed_at: nowIso(),
+      reviewed_by: adminName || 'admin',
+      updated_at: nowIso()
+    }
+  });
+  return { success: true, message: 'Registration rejected.' };
+}
+
+/* ---------- admin read models ---------- */
+async function adminStudents(filter = {}) {
+  const rows = await col('students').find(filter).sort({ created_at: -1 }).toArray();
+  return rows.map(r => ({
+    id: String(r._id),
+    ticket_id: r.ticket_id || '',
+    full_name: r.full_name,
+    email: r.email,
+    phone: r.phone,
+    university_type: r.university_type,
+    university_name: r.university_name || '',
+    enrollment_number: r.enrollment_number || '',
+    amount: r.amount,
+    utr: r.utr || '',
+    status: r.status,
+    reject_reason: r.reject_reason || '',
+    /* An authenticated route, not a public file path. */
+    id_card_url: r.id_card_file ? `/api/admin/students/${r._id}/id-card` : '',
+    checked_in_at: r.checked_in_at || null,
+    reviewed_at: r.reviewed_at || null,
+    reviewed_by: r.reviewed_by || '',
+    source: r.source || 'website',
+    notes: r.notes || '',
+    created_at: r.created_at
   }));
 }
 
-function participationData() {
-  const events = db.prepare('SELECT id, title, category, starts_at, venue FROM events ORDER BY title ASC').all();
-  const links = db.prepare(`
-    SELECT se.event_id, se.student_id, r.full_name, r.email, r.phone,
-           r.university_type, r.university_name, r.course, r.year_of_study, r.payment_ref, r.payment_status
-    FROM student_events se
-    LEFT JOIN registrations r ON r.student_id = se.student_id
-    ORDER BY r.full_name ASC
-  `).all();
-  const byEvent = new Map();
-  for (const l of links) {
-    const k = Number(l.event_id);
-    if (!byEvent.has(k)) byEvent.set(k, []);
-    byEvent.get(k).push(l);
-  }
-  return events.map(e => ({ ...e, participants: byEvent.get(Number(e.id)) || [] }));
-}
-
-function stallRegistrationData() {
-  return db.prepare(`
-    SELECT sr.*, s.name AS stall_name, s.stall_number
-    FROM stall_registrations sr
-    LEFT JOIN stalls s ON s.id = sr.stall_id
-    ORDER BY sr.id DESC
-  `).all();
-}
-
-function registrationSheetRows() {
-  const regs = registrationsWithEvents();
+function studentSheetRows(rows) {
   return [
-    ['Pass ID', 'Full Name', 'Email', 'Phone', 'Gender', 'University Type', 'University / College', 'Course', 'Year', 'Roll / Enrolment No.', 'City', 'Payment Ref', 'Payment Status', 'Events Count', 'Selected Events', 'Source', 'Notes', 'Registered At'],
-    ...regs.map(r => [
-      r.student_id, r.full_name, r.email, r.phone || '', r.gender || '', r.university_type,
-      r.university_name || '', r.course || '', r.year_of_study || '', r.roll_number || '', r.city || '',
-      r.payment_ref || '', r.payment_status, r.selected_events.length,
-      r.selected_events.map(e => e.title).join(' | '), r.source || '', r.notes || '', r.created_at
+    ['Ticket ID', 'Name', 'Phone', 'Email', 'College', 'Enrolment No.', 'Amount', 'UTR', 'Status', 'Checked In', 'Registered At'],
+    ...rows.map(r => [
+      r.ticket_id || '', r.full_name, r.phone, r.email, r.university_name,
+      r.enrollment_number || '', r.amount, r.utr || '', r.status,
+      r.checked_in_at ? 'Yes' : 'No', r.created_at
     ])
   ];
 }
 
-function participationSheetRows() {
-  const rows = [['Event', 'Category', 'Venue', 'When', 'Pass ID', 'Student Name', 'Email', 'Phone', 'University Type', 'College', 'Course', 'Year', 'Payment Ref', 'Payment Status']];
-  for (const event of participationData()) {
-    if (!event.participants.length) {
-      rows.push([event.title, event.category, event.venue || '', event.starts_at || '', '', 'No participants yet', '', '', '', '', '', '', '', '']);
-      continue;
-    }
-    for (const p of event.participants) {
-      rows.push([
-        event.title, event.category, event.venue || '', event.starts_at || '',
-        p.student_id || '', p.full_name || '', p.email || '', p.phone || '',
-        p.university_type || '', p.university_name || '', p.course || '', p.year_of_study || '',
-        p.payment_ref || '', p.payment_status || ''
-      ]);
-    }
-  }
-  return rows;
+/* ---------- stall applications (unchanged feature) ---------- */
+async function stallRegistrationData() {
+  const [rows, stalls] = await Promise.all([
+    col('stall_registrations').find({}).sort({ id: -1 }).toArray(),
+    col('stalls').find({}, { projection: { _id: 0, id: 1, name: 1, stall_number: 1 } }).toArray()
+  ]);
+  const byId = new Map(stalls.map(s => [Number(s.id), s]));
+  return rows.map(r => {
+    const stall = r.stall_id ? byId.get(Number(r.stall_id)) : null;
+    return { ...r, _id: undefined, stall_name: stall ? stall.name : '', stall_number: stall ? stall.stall_number : '' };
+  });
 }
 
-function eventSheet(event) {
-  const participants = db.prepare(`
-    SELECT se.student_id, r.full_name, r.email, r.phone, r.university_type, r.university_name,
-           r.course, r.year_of_study, r.payment_ref, r.payment_status
-    FROM student_events se
-    LEFT JOIN registrations r ON r.student_id = se.student_id
-    WHERE se.event_id = ?
-    ORDER BY r.full_name ASC
-  `).all(event.id);
-  return [
-    ['Event', event.title],
-    ['Category', event.category],
-    ['Venue', event.venue || ''],
-    ['When', event.starts_at || event.when_note || 'To be announced'],
-    [],
-    ['Pass ID', 'Student Name', 'Email', 'Phone', 'University Type', 'College', 'Course', 'Year', 'Payment Ref', 'Payment Status'],
-    ...participants.map(p => [
-      p.student_id || '', p.full_name || '', p.email || '', p.phone || '',
-      p.university_type || '', p.university_name || '', p.course || '', p.year_of_study || '',
-      p.payment_ref || '', p.payment_status || ''
-    ])
-  ];
-}
-
-function stallSheetRows() {
-  const stalls = db.prepare(`
-    SELECT s.*, (SELECT COUNT(*) FROM stall_registrations sr WHERE sr.stall_id = s.id) AS registrations
-    FROM stalls s ORDER BY s.stall_number ASC, s.id ASC
-  `).all();
+function stallSheetRowsFrom(stalls, counts) {
   return [
     ['Stall No.', 'Name', 'Category', 'Location', 'Description', 'Contact', 'Published', 'Registrations', 'Created At'],
-    ...stalls.map(s => [s.stall_number, s.name, s.category, s.location || '', s.description || '', s.contact_info || '', bool(s.is_published) ? 'Yes' : 'No', s.registrations, s.created_at])
+    ...stalls.map(s => [
+      s.stall_number, s.name, s.category, s.location || '', s.description || '',
+      s.contact_info || '', bool(s.is_published) ? 'Yes' : 'No', counts.get(Number(s.id)) || 0, s.created_at
+    ])
   ];
 }
 
-function stallRegistrationSheetRows() {
+async function stallSheetRows() {
+  const stalls = await col('stalls').find({}).sort({ stall_number: 1, id: 1 }).toArray();
+  const grouped = await col('stall_registrations').aggregate([
+    { $group: { _id: '$stall_id', c: { $sum: 1 } } }
+  ]).toArray();
+  return stallSheetRowsFrom(stalls, new Map(grouped.map(g => [Number(g._id), g.c])));
+}
+
+async function stallRegistrationSheetRows() {
   const rows = [['Stall', 'Stall No.', 'Team / Business', 'Contact Person', 'Email', 'Phone', 'College', 'Description', 'Payment Ref', 'Proof', 'Status', 'Source', 'Registered At']];
-  for (const r of stallRegistrationData()) {
+  for (const r of await stallRegistrationData()) {
     rows.push([
       r.stall_name || 'Unassigned', r.stall_number || '', r.team_name || '', r.full_name,
       r.email || '', r.phone || '', r.college || '', r.description || '',
@@ -477,131 +654,6 @@ function stallRegistrationSheetRows() {
     ]);
   }
   return rows;
-}
-
-function allWorkbook() {
-  const sheets = [
-    { name: 'Registrations', rows: registrationSheetRows() },
-    { name: 'Event Participation', rows: participationSheetRows() },
-    { name: 'Stalls', rows: stallSheetRows() },
-    { name: 'Stall Registrations', rows: stallRegistrationSheetRows() }
-  ];
-  const used = new Set(['registrations', 'event participation', 'stalls', 'stall registrations']);
-  for (const event of db.prepare('SELECT * FROM events ORDER BY sort_order ASC, id ASC').all()) {
-    let base = String(event.title || `Event ${event.id}`).replace(/[\\/?*[\]:]/g, ' ').slice(0, 28).trim() || `Event ${event.id}`;
-    let name = base;
-    let n = 2;
-    while (used.has(name.toLowerCase())) { name = `${base} ${n}`; n += 1; }
-    used.add(name.toLowerCase());
-    sheets.push({ name, rows: eventSheet(event) });
-  }
-  return sheets;
-}
-
-/* =====================================================================
-   registration submit
-   ===================================================================== */
-
-function publicStudent(reg, enrolled) {
-  return {
-    student_id: reg.student_id,
-    full_name: reg.full_name,
-    university_type: reg.university_type,
-    university_name: reg.university_name || '',
-    course: reg.course || '',
-    year_of_study: reg.year_of_study || '',
-    payment_status: reg.payment_status,
-    created_at: reg.created_at,
-    enrolled_events: enrolled
-  };
-}
-
-function enrolledEvents(studentId) {
-  return db.prepare('SELECT event_id AS id, event_title AS title FROM student_events WHERE student_id = ? ORDER BY id ASC').all(studentId);
-}
-
-/* Public self-registration on the fest website. */
-function submitRegistration(body) {
-  const settings = getSettings();
-  if (settings.registration_open !== undefined && !bool(settings.registration_open)) {
-    throw new HttpError(403, 'Registration is currently closed.');
-  }
-
-  /* Bots fill every field, people never see this one. */
-  if (cleanString(body.website, 200)) throw new HttpError(400, 'Could not submit the form. Please try again.');
-
-  const fullName = cleanString(body.full_name, 120).replace(/\s+/g, ' ');
-  const email = cleanString(body.email, 200).toLowerCase();
-  const phone = normalisePhone(body.phone);
-  const gender = cleanString(body.gender, 20).toLowerCase();
-  const uniType = universityType(body.university_type);
-  const homeCollege = cleanString(settings.college_name, 200);
-  const universityName = cleanString(body.university_name, 200) || (uniType === 'internal' ? homeCollege : '');
-  const course = cleanString(body.course, 120);
-  const year = cleanString(body.year_of_study, 40);
-  const roll = cleanString(body.roll_number, 60);
-  const city = cleanString(body.city, 80);
-  const paymentRef = cleanString(body.payment_ref, 120);
-
-  if (fullName.length < 2) throw new HttpError(400, 'Enter your full name.');
-  if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Enter a valid email address.');
-  if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
-  if (!GENDERS.has(gender)) throw new HttpError(400, 'Choose a valid gender option.');
-  if (!universityName) throw new HttpError(400, 'Enter your university or college name.');
-  if (!course) throw new HttpError(400, 'Enter your course, for example B.Tech CSE or BBA.');
-  if (!year) throw new HttpError(400, 'Choose your year of study.');
-  if (!bool(body.consent)) throw new HttpError(400, 'Please accept the fest rules to continue.');
-
-  const publishedEvents = db.prepare('SELECT id, title, registration_open FROM events WHERE is_published = 1').all();
-  const ids = [...new Set((Array.isArray(body.selected_event_ids) ? body.selected_event_ids : []).map(v => int(v)).filter(Boolean))];
-  const max = Math.min(int(settings.max_events_per_student, 5), publishedEvents.length);
-  const min = Math.min(int(settings.min_events_per_student, 3), max);
-  if (!publishedEvents.length) throw new HttpError(409, 'No events are open for registration yet.');
-  if (ids.length < min || ids.length > max) {
-    throw new HttpError(400, `Choose between ${min} and ${max} events.`);
-  }
-  const chosen = publishedEvents.filter(e => ids.includes(Number(e.id)));
-  if (chosen.length !== ids.length) throw new HttpError(400, 'One of the selected events is no longer available. Refresh and try again.');
-  const closed = chosen.find(e => !bool(e.registration_open));
-  if (closed) throw new HttpError(400, `Registration for “${closed.title}” is closed. Pick another event.`);
-
-  if (findRegistrationByEmail(email)) {
-    throw new HttpError(409, 'This email is already registered. Use “Check your pass” below with your pass ID, or contact the organisers.');
-  }
-  if (db.prepare('SELECT 1 FROM registrations WHERE phone = ?').get(phone)) {
-    throw new HttpError(409, 'This mobile number is already registered. Use “Check your pass” below, or contact the organisers.');
-  }
-
-  const studentId = transaction(() => {
-    const id = nextStudentId();
-    db.prepare(`
-      INSERT INTO registrations (
-        student_id, full_name, email, phone, gender, university_type, university_name,
-        course, year_of_study, roll_number, city, payment_ref, payment_status, source, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'website', ?)
-    `).run(id, fullName, email, phone, gender, uniType, universityName, course, year, roll, city, paymentRef, nowIso());
-    const link = db.prepare('INSERT OR IGNORE INTO student_events (student_id, event_id, event_title) VALUES (?, ?, ?)');
-    for (const event of chosen) link.run(id, event.id, event.title);
-    return id;
-  });
-
-  const student = db.prepare('SELECT * FROM registrations WHERE student_id = ?').get(studentId);
-  return {
-    success: true,
-    message: 'You are registered. Save your pass ID and show it at the entry desk.',
-    student: { ...publicStudent(student, enrolledEvents(studentId)), email: student.email, phone: student.phone }
-  };
-}
-
-/* Looking up a pass needs the pass ID AND the email used to register,
-   so nobody can read other students' details by guessing IDs. */
-function lookupPass(body) {
-  const passId = cleanString(body.pass_id, 40).toUpperCase();
-  const email = cleanString(body.email, 200).toLowerCase();
-  if (!passId || !email) throw new HttpError(400, 'Enter your pass ID and the email you registered with.');
-  const reg = db.prepare('SELECT * FROM registrations WHERE student_id = ? AND lower(email) = ?').get(passId, email);
-  if (!reg) throw new HttpError(404, 'No pass matches that pass ID and email.');
-  return { registered: true, student: publicStudent(reg, enrolledEvents(reg.student_id)) };
 }
 
 /* =====================================================================
@@ -626,6 +678,19 @@ const MIME = {
 
 const server = http.createServer(async (req, res) => {
   const method = String(req.method || 'GET').toUpperCase();
+
+  /* Wait for the first connection to MongoDB. If it failed, retry once per
+     request rather than serving errors forever. */
+  try {
+    await dbReady;
+  } catch {
+    dbReady = initDb();
+    try {
+      await dbReady;
+    } catch (err) {
+      return sendJson(res, 503, { error: 'The database is unavailable. Please try again shortly.' });
+    }
+  }
 
   if (method === 'OPTIONS') {
     res.writeHead(204, { ...CORS_HEADERS, 'Access-Control-Max-Age': '86400' });
@@ -675,20 +740,20 @@ const server = http.createServer(async (req, res) => {
     }
 
     if ((pathname === '/rest/v1/rpc/site_bundle' || pathname === '/api/site_bundle' || pathname === '/api/bundle') && (method === 'GET' || method === 'POST')) {
-      return sendJson(res, 200, buildBundle());
+      return sendJson(res, 200, await buildBundle());
     }
 
     if (pathname === '/api/homepage' && method === 'GET') {
-      return sendJson(res, 200, computeHomepage(buildBundle()));
+      return sendJson(res, 200, await computeHomepage(await buildBundle()));
     }
 
     if (pathname === '/api/settings' && method === 'GET') {
-      const bundle = buildBundle();
+      const bundle = await buildBundle();
       return sendJson(res, 200, bundle.settings);
     }
 
     if (pathname === '/api/events' && method === 'GET') {
-      const bundle = buildBundle();
+      const bundle = await buildBundle();
       let events = bundle.events;
       const category = parsedUrl.query.category;
       if (category) events = events.filter(e => e.category === String(category).toLowerCase());
@@ -703,30 +768,30 @@ const server = http.createServer(async (req, res) => {
     const eventDetail = pathname.match(/^\/api\/events\/([^/]+)$/);
     if (eventDetail && method === 'GET') {
       const key = eventDetail[1];
-      const event = buildBundle().events.find(e => String(e.id) === key || e.slug === key);
+      const event = (await buildBundle()).events.find(e => String(e.id) === key || e.slug === key);
       if (!event) throw new HttpError(404, 'Event not found.');
       return sendJson(res, 200, event);
     }
 
     if (pathname === '/api/stalls' && method === 'GET') {
-      let stalls = buildBundle().stalls;
+      let stalls = (await buildBundle()).stalls;
       if (parsedUrl.query.category) stalls = stalls.filter(s => s.category === parsedUrl.query.category);
       return sendJson(res, 200, stalls);
     }
 
     const stallDetail = pathname.match(/^\/api\/stalls\/(\d+)$/);
     if (stallDetail && method === 'GET') {
-      const stall = buildBundle().stalls.find(s => Number(s.id) === Number(stallDetail[1]));
+      const stall = (await buildBundle()).stalls.find(s => Number(s.id) === Number(stallDetail[1]));
       if (!stall) throw new HttpError(404, 'Stall not found.');
       return sendJson(res, 200, stall);
     }
 
     if (pathname === '/api/announcements' && method === 'GET') {
-      return sendJson(res, 200, buildBundle().announcements);
+      return sendJson(res, 200, (await buildBundle()).announcements);
     }
 
     if (pathname === '/api/schedule' && method === 'GET') {
-      const schedule = buildBundle().schedule;
+      const schedule = (await buildBundle()).schedule;
       const grouped = { all: schedule };
       for (const item of schedule) {
         const day = item.day || 'Day 1';
@@ -737,7 +802,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/about' && method === 'GET') {
-      const bundle = buildBundle();
+      const bundle = await buildBundle();
       return sendJson(res, 200, {
         about_text: bundle.settings.intro,
         settings: bundle.settings,
@@ -751,13 +816,9 @@ const server = http.createServer(async (req, res) => {
 
     /* ---------- registration ---------- */
     if (pathname === '/api/registration/config' && method === 'GET') {
-      const settings = getSettings();
-      const bundle = buildBundle();
-      const events = bundle.events.map(e => ({
-        id: e.id, title: e.title, category: e.category_name, category_slug: e.category,
-        venue: e.venue, starts_at: e.starts_at, when_note: e.when_note, team_size: e.team_size,
-        registration_open: e.registration_open
-      }));
+      const bundle = await buildBundle();
+      const config = await paymentConfig();
+      const settings = config.settings;
       return sendJson(res, 200, {
         short_name: bundle.settings.short_name,
         edition: bundle.settings.edition,
@@ -765,23 +826,26 @@ const server = http.createServer(async (req, res) => {
         college_name: bundle.settings.college_name,
         contact_email: bundle.settings.contact_email,
         contact_phone: bundle.settings.contact_phone,
-        registration_fee: settings.registration_fee || '',
-        min_events: Math.min(int(settings.min_events_per_student, 3), Math.max(1, events.length)),
-        max_events: Math.min(int(settings.max_events_per_student, 5), Math.max(1, events.length)),
         registration_open: settings.registration_open === undefined ? true : bool(settings.registration_open),
         instructions: settings.registration_instructions || '',
-        available_events: events
+        /* fees and UPI details, all editable in the admin panel */
+        fee_internal: config.fee_internal,
+        fee_external: config.fee_external,
+        currency_symbol: config.currency_symbol,
+        upi_id: config.upi_id,
+        upi_payee_name: config.upi_payee_name,
+        upi_qr_url: config.upi_qr_url
       });
     }
 
     if (pathname === '/api/registration/submit' && method === 'POST') {
-      rateLimit(req, 'register', 60, 15 * 60 * 1000); // generous: a campus shares one IP
-      return sendJson(res, 201, submitRegistration(await readBody(req)));
+      rateLimit(req, 'register', REGISTRATION_RATE_LIMIT, 15 * 60 * 1000);
+      return sendJson(res, 201, await submitRegistration(await readBody(req)));
     }
 
     if (pathname === '/api/registration/status' && method === 'POST') {
       rateLimit(req, 'pass-lookup', 60, 15 * 60 * 1000);
-      return sendJson(res, 200, lookupPass(await readBody(req)));
+      return sendJson(res, 200, await lookupRegistration(await readBody(req)));
     }
 
     /* ---------- admin auth ---------- */
@@ -790,15 +854,20 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const username = cleanString(body.username, 80);
       const password = String(body.password || '');
-      const admin = db.prepare('SELECT * FROM admins WHERE username = ?').get(username);
+      const admin = await col('admins').findOne({ username });
       if (!admin || !verifyPassword(password, admin.password_hash)) {
         throw new HttpError(401, 'Invalid admin credentials.');
       }
       resetRateLimit(req, 'login');
-      pruneSessions();
+      await pruneSessions();
       const token = crypto.randomBytes(32).toString('hex');
       sessions.set(token, { username: admin.username, loginTime: Date.now() });
-      db.prepare('INSERT OR REPLACE INTO admin_sessions (token, username) VALUES (?, ?)').run(token, admin.username);
+      await col('admin_sessions').insertOne({
+        _id: token,
+        username: admin.username,
+        created_at: nowIso(),
+        expires_at: new Date(Date.now() + SESSION_TTL_MS)
+      });
       return sendJson(res, 200, {
         success: true,
         token,
@@ -809,332 +878,388 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/admin/logout' && method === 'POST') {
       const token = bearerToken(req);
-      if (token) dropSession(token);
+      if (token) await dropSession(token);
       return sendJson(res, 200, { success: true });
     }
 
     if (pathname === '/api/admin/me' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       return sendJson(res, 200, {
         authenticated: true,
         role: 'admin',
         username: req.admin.username,
-        default_password: usingDefaultPassword(req.admin.username || 'admin')
+        default_password: await usingDefaultPassword(req.admin.username || 'admin')
       });
     }
 
     if (pathname === '/api/admin/password' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       rateLimit(req, 'password', 10, 15 * 60 * 1000);
       const body = await readBody(req);
       const username = req.admin.username || 'admin';
-      const admin = db.prepare('SELECT * FROM admins WHERE username = ?').get(username);
+      const admin = await col('admins').findOne({ username });
       if (!admin || !verifyPassword(String(body.current_password || ''), admin.password_hash)) {
         throw new HttpError(400, 'Current password is incorrect.');
       }
       const next = String(body.new_password || '');
       if (next.length < 8) throw new HttpError(400, 'The new password must be at least 8 characters.');
       if (next === DEFAULT_ADMIN_PASSWORD) throw new HttpError(400, 'Choose a password other than the default one.');
-      db.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(hashPassword(next), admin.id);
+      await col('admins').updateOne({ _id: admin._id }, { $set: { password_hash: hashPassword(next) } });
       /* Sign out every other session that used the old password. */
       const current = bearerToken(req);
-      db.prepare('DELETE FROM admin_sessions WHERE username = ? AND token <> ?').run(username, current);
+      await col('admin_sessions').deleteMany({ username, _id: { $ne: current } });
       for (const [token, s] of sessions) if (token !== current && s.username === username) sessions.delete(token);
       return sendJson(res, 200, { success: true, message: 'Password updated. Other devices have been signed out.' });
     }
 
     /* ---------- admin dashboard ---------- */
     if (pathname === '/api/admin/stats' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      const count = (sql, ...params) => db.prepare(sql).get(...params).c;
+      if (!await requireAdmin(req, res)) return;
+      const count = (name, filter = {}) => col(name).countDocuments(filter);
+      const config = await paymentConfig();
+      const [
+        totalEvents, publishedEvents, featuredEvents, totalStalls, publishedStalls,
+        totalAnnouncements, activeAnnouncements, totalStudents, approved, pending, rejected,
+        geuApproved, otherApproved, checkedIn, stallRegs, mediaFiles, teamMembers, sponsors, scheduleSlots
+      ] = await Promise.all([
+        count('events'), count('events', { is_published: 1 }), count('events', { is_published: 1, is_featured: 1 }),
+        count('stalls'), count('stalls', { is_published: 1 }),
+        count('announcements'), count('announcements', { is_active: 1 }),
+        count('students'), count('students', { status: 'approved' }),
+        count('students', { status: 'pending' }), count('students', { status: 'rejected' }),
+        count('students', { status: 'approved', university_type: 'geu' }),
+        count('students', { status: 'approved', university_type: 'other' }),
+        count('students', { checked_in_at: { $ne: null } }),
+        count('stall_registrations'), count('media'), count('team_members'), count('sponsors'), count('schedule')
+      ]);
       return sendJson(res, 200, {
-        total_events: count('SELECT COUNT(*) AS c FROM events'),
-        published_events: count('SELECT COUNT(*) AS c FROM events WHERE is_published = 1'),
-        featured_events: count('SELECT COUNT(*) AS c FROM events WHERE is_published = 1 AND is_featured = 1'),
-        total_stalls: count('SELECT COUNT(*) AS c FROM stalls'),
-        published_stalls: count('SELECT COUNT(*) AS c FROM stalls WHERE is_published = 1'),
-        total_announcements: count('SELECT COUNT(*) AS c FROM announcements'),
-        active_announcements: count('SELECT COUNT(*) AS c FROM announcements WHERE is_active = 1'),
-        total_registrations: count('SELECT COUNT(*) AS c FROM registrations'),
-        verified_registrations: count("SELECT COUNT(*) AS c FROM registrations WHERE payment_status = 'verified'"),
-        pending_registrations: count("SELECT COUNT(*) AS c FROM registrations WHERE payment_status = 'pending'"),
-        internal_students: count("SELECT COUNT(*) AS c FROM registrations WHERE university_type = 'internal'"),
-        external_students: count("SELECT COUNT(*) AS c FROM registrations WHERE university_type = 'external'"),
-        stall_registrations: count('SELECT COUNT(*) AS c FROM stall_registrations'),
-        media_files: count('SELECT COUNT(*) AS c FROM media'),
-        team_members: count('SELECT COUNT(*) AS c FROM team_members'),
-        sponsors: count('SELECT COUNT(*) AS c FROM sponsors'),
-        schedule_slots: count('SELECT COUNT(*) AS c FROM schedule')
+        total_events: totalEvents,
+        published_events: publishedEvents,
+        featured_events: featuredEvents,
+        total_stalls: totalStalls,
+        published_stalls: publishedStalls,
+        total_announcements: totalAnnouncements,
+        active_announcements: activeAnnouncements,
+        total_registrations: totalStudents,
+        approved_registrations: approved,
+        pending_registrations: pending,
+        rejected_registrations: rejected,
+        geu_students: geuApproved,
+        other_students: otherApproved,
+        checked_in: checkedIn,
+        /* Revenue counts approved students only. */
+        revenue: geuApproved * config.fee_internal + otherApproved * config.fee_external,
+        currency_symbol: config.currency_symbol,
+        stall_registrations: stallRegs,
+        media_files: mediaFiles,
+        team_members: teamMembers,
+        sponsors,
+        schedule_slots: scheduleSlots
       });
     }
 
     /* ---------- admin settings ---------- */
     if (pathname === '/api/admin/settings' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, getSettings());
+      if (!await requireAdmin(req, res)) return;
+      return sendJson(res, 200, await getSettings());
     }
 
     if (pathname === '/api/admin/settings' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
-      const saved = saveSettings(body);
+      const saved = await saveSettings(body);
       return sendJson(res, 200, { success: true, settings: saved });
     }
 
     /* ---------- admin events ---------- */
     if (pathname === '/api/admin/events' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, buildBundle({ publishedOnly: false }).events);
+      if (!await requireAdmin(req, res)) return;
+      return sendJson(res, 200, (await buildBundle({ publishedOnly: false })).events);
     }
 
     if (pathname === '/api/admin/events' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       const title = cleanString(body.title, 200);
       const category = cleanString(body.category, 80);
       if (!title || !category) throw new HttpError(400, 'Event title and category are required.');
-      const slug = uniqueSlug(body.slug || title, 'events');
+      const slug = await uniqueSlug(body.slug || title, 'events');
       const startsAt = isoOrNull(body.starts_at);
       const endsAt = isoOrNull(body.ends_at);
-      const result = db.prepare(`
-        INSERT INTO events (
-          slug, title, category, glyph, short_description, full_description, rules,
-          starts_at, ends_at, when_note, duration, venue, image_url, registration_url,
-          registration_open, registration_deadline, fee, prize_pool, team_size,
-          rounds, judging, skills, challenge, contact_person, contact_phone,
-          is_featured, is_published, sort_order, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        slug, title, category, cleanString(body.glyph, 20), cleanString(body.tagline, 500),
-        String(body.description || ''), JSON.stringify(strArr(body.rules)),
-        startsAt, endsAt, cleanString(body.when_note, 200), cleanString(body.duration, 80),
-        cleanString(body.venue, 200), cleanString(body.image_url, 1000), cleanString(body.registration_url, 1000),
-        bool(body.registration_open) ? 1 : 0, isoOrNull(body.registration_deadline),
-        cleanString(body.entry_fee, 200), cleanString(body.prize, 200), cleanString(body.team_size, 120),
-        JSON.stringify(jsonArray(body.rounds)), JSON.stringify(jsonArray(body.judging)),
-        JSON.stringify(strArr(body.skills)), cleanString(body.challenge, 1000),
-        cleanString(body.contact_person, 200), cleanString(body.contact_phone, 80),
-        bool(body.is_featured) ? 1 : 0, body.is_published === false || body.is_published === 0 || body.is_published === '0' ? 0 : 1,
-        int(body.sort_order), nowIso()
-      );
-      return sendJson(res, 201, { success: true, id: Number(result.lastInsertRowid), slug });
+      const id = await nextId('events');
+      await col('events').insertOne({
+        id,
+        slug,
+        title,
+        category,
+        glyph: cleanString(body.glyph, 20),
+        short_description: cleanString(body.tagline, 500),
+        full_description: String(body.description || ''),
+        rules: strArr(body.rules),
+        starts_at: startsAt,
+        ends_at: endsAt,
+        when_note: cleanString(body.when_note, 200),
+        duration: cleanString(body.duration, 80),
+        venue: cleanString(body.venue, 200),
+        image_url: cleanString(body.image_url, 1000),
+        registration_url: cleanString(body.registration_url, 1000),
+        registration_open: bool(body.registration_open) ? 1 : 0,
+        registration_deadline: isoOrNull(body.registration_deadline),
+        fee: cleanString(body.entry_fee, 200),
+        prize_pool: cleanString(body.prize, 200),
+        team_size: cleanString(body.team_size, 120),
+        event_type: cleanString(body.event_type, 10) === 'team' ? 'team' : 'solo',
+        min_team_size: Math.max(1, int(body.min_team_size, 1)),
+        max_team_size: Math.max(1, int(body.max_team_size, 1)),
+        max_seats: body.max_seats === '' || body.max_seats == null ? null : int(body.max_seats),
+        rounds: jsonArray(body.rounds),
+        judging: jsonArray(body.judging),
+        skills: strArr(body.skills),
+        challenge: cleanString(body.challenge, 1000),
+        contact_person: cleanString(body.contact_person, 200),
+        contact_phone: cleanString(body.contact_phone, 80),
+        is_featured: bool(body.is_featured) ? 1 : 0,
+        is_published: body.is_published === false || body.is_published === 0 || body.is_published === '0' ? 0 : 1,
+        sort_order: int(body.sort_order),
+        created_at: nowIso(),
+        updated_at: nowIso()
+      });
+      return sendJson(res, 201, { success: true, id, slug });
     }
 
     const adminEvent = pathname.match(/^\/api\/admin\/events\/(\d+)$/);
     if (adminEvent) {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const id = Number(adminEvent[1]);
-      const current = db.prepare('SELECT * FROM events WHERE id = ?').get(id);
+      const current = await col('events').findOne({ id });
       if (!current) throw new HttpError(404, 'Event not found.');
       if (method === 'PUT') {
         const body = await readBody(req);
         const title = body.title !== undefined ? cleanString(body.title, 200) : current.title;
-        const slug = body.slug !== undefined ? uniqueSlug(body.slug || title, 'events', id) : current.slug;
-        db.prepare(`
-          UPDATE events SET
-            slug = ?, title = ?, category = ?, glyph = ?, short_description = ?, full_description = ?,
-            rules = ?, starts_at = ?, ends_at = ?, when_note = ?, duration = ?, venue = ?,
-            image_url = ?, registration_url = ?, registration_open = ?, registration_deadline = ?,
-            fee = ?, prize_pool = ?, team_size = ?, rounds = ?, judging = ?, skills = ?,
-            challenge = ?, contact_person = ?, contact_phone = ?, is_featured = ?, is_published = ?,
-            sort_order = ?, updated_at = ?
-          WHERE id = ?
-        `).run(
-          slug, title, body.category !== undefined ? cleanString(body.category, 80) : current.category,
-          body.glyph !== undefined ? cleanString(body.glyph, 20) : current.glyph,
-          body.tagline !== undefined ? cleanString(body.tagline, 500) : current.short_description,
-          body.description !== undefined ? String(body.description || '') : current.full_description,
-          body.rules !== undefined ? JSON.stringify(strArr(body.rules)) : current.rules,
-          body.starts_at !== undefined ? isoOrNull(body.starts_at) : current.starts_at,
-          body.ends_at !== undefined ? isoOrNull(body.ends_at) : current.ends_at,
-          body.when_note !== undefined ? cleanString(body.when_note, 200) : current.when_note,
-          body.duration !== undefined ? cleanString(body.duration, 80) : current.duration,
-          body.venue !== undefined ? cleanString(body.venue, 200) : current.venue,
-          body.image_url !== undefined ? cleanString(body.image_url, 1000) : current.image_url,
-          body.registration_url !== undefined ? cleanString(body.registration_url, 1000) : current.registration_url,
-          body.registration_open !== undefined ? (bool(body.registration_open) ? 1 : 0) : current.registration_open,
-          body.registration_deadline !== undefined ? isoOrNull(body.registration_deadline) : current.registration_deadline,
-          body.entry_fee !== undefined ? cleanString(body.entry_fee, 200) : current.fee,
-          body.prize !== undefined ? cleanString(body.prize, 200) : current.prize_pool,
-          body.team_size !== undefined ? cleanString(body.team_size, 120) : current.team_size,
-          body.rounds !== undefined ? JSON.stringify(jsonArray(body.rounds)) : current.rounds,
-          body.judging !== undefined ? JSON.stringify(jsonArray(body.judging)) : current.judging,
-          body.skills !== undefined ? JSON.stringify(strArr(body.skills)) : current.skills,
-          body.challenge !== undefined ? cleanString(body.challenge, 1000) : current.challenge,
-          body.contact_person !== undefined ? cleanString(body.contact_person, 200) : current.contact_person,
-          body.contact_phone !== undefined ? cleanString(body.contact_phone, 80) : current.contact_phone,
-          body.is_featured !== undefined ? (bool(body.is_featured) ? 1 : 0) : current.is_featured,
-          body.is_published !== undefined ? (bool(body.is_published) ? 1 : 0) : current.is_published,
-          body.sort_order !== undefined ? int(body.sort_order) : current.sort_order,
-          nowIso(), id
-        );
+        const slug = body.slug !== undefined ? await uniqueSlug(body.slug || title, 'events', id) : current.slug;
+        const keep = (key, value) => (body[key] !== undefined ? value : current[key === 'tagline' ? 'short_description' : key]);
+        await col('events').updateOne({ id }, {
+          $set: {
+            slug,
+            title,
+            category: body.category !== undefined ? cleanString(body.category, 80) : current.category,
+            glyph: body.glyph !== undefined ? cleanString(body.glyph, 20) : current.glyph,
+            short_description: body.tagline !== undefined ? cleanString(body.tagline, 500) : current.short_description,
+            full_description: body.description !== undefined ? String(body.description || '') : current.full_description,
+            rules: body.rules !== undefined ? strArr(body.rules) : current.rules,
+            starts_at: body.starts_at !== undefined ? isoOrNull(body.starts_at) : current.starts_at,
+            ends_at: body.ends_at !== undefined ? isoOrNull(body.ends_at) : current.ends_at,
+            when_note: keep('when_note', cleanString(body.when_note, 200)),
+            duration: keep('duration', cleanString(body.duration, 80)),
+            venue: keep('venue', cleanString(body.venue, 200)),
+            image_url: keep('image_url', cleanString(body.image_url, 1000)),
+            registration_url: keep('registration_url', cleanString(body.registration_url, 1000)),
+            registration_open: body.registration_open !== undefined ? (bool(body.registration_open) ? 1 : 0) : current.registration_open,
+            registration_deadline: body.registration_deadline !== undefined ? isoOrNull(body.registration_deadline) : current.registration_deadline,
+            fee: body.entry_fee !== undefined ? cleanString(body.entry_fee, 200) : current.fee,
+            prize_pool: body.prize !== undefined ? cleanString(body.prize, 200) : current.prize_pool,
+            team_size: keep('team_size', cleanString(body.team_size, 120)),
+            event_type: body.event_type !== undefined ? (cleanString(body.event_type, 10) === 'team' ? 'team' : 'solo') : (current.event_type || 'solo'),
+            min_team_size: body.min_team_size !== undefined ? Math.max(1, int(body.min_team_size, 1)) : (current.min_team_size || 1),
+            max_team_size: body.max_team_size !== undefined ? Math.max(1, int(body.max_team_size, 1)) : (current.max_team_size || 1),
+            max_seats: body.max_seats !== undefined ? (body.max_seats === '' || body.max_seats == null ? null : int(body.max_seats)) : (current.max_seats ?? null),
+            rounds: body.rounds !== undefined ? jsonArray(body.rounds) : current.rounds,
+            judging: body.judging !== undefined ? jsonArray(body.judging) : current.judging,
+            skills: body.skills !== undefined ? strArr(body.skills) : current.skills,
+            challenge: keep('challenge', cleanString(body.challenge, 1000)),
+            contact_person: keep('contact_person', cleanString(body.contact_person, 200)),
+            contact_phone: keep('contact_phone', cleanString(body.contact_phone, 80)),
+            is_featured: body.is_featured !== undefined ? (bool(body.is_featured) ? 1 : 0) : current.is_featured,
+            is_published: body.is_published !== undefined ? (bool(body.is_published) ? 1 : 0) : current.is_published,
+            sort_order: body.sort_order !== undefined ? int(body.sort_order) : current.sort_order,
+            updated_at: nowIso()
+          }
+        });
         return sendJson(res, 200, { success: true, message: 'Event updated.', slug });
       }
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM events WHERE id = ?').run(id);
-        db.prepare('DELETE FROM student_events WHERE event_id = ?').run(id);
-        db.prepare('UPDATE schedule SET event_id = NULL WHERE event_id = ?').run(id);
+        await col('events').deleteOne({ id });
+        await col('student_events').deleteMany({ event_id: id });
+        await col('schedule').updateMany({ event_id: id }, { $set: { event_id: null } });
         return sendJson(res, 200, { success: true });
       }
     }
 
     /* ---------- admin stalls ---------- */
     if (pathname === '/api/admin/stalls' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, buildBundle({ publishedOnly: false }).stalls);
+      if (!await requireAdmin(req, res)) return;
+      return sendJson(res, 200, (await buildBundle({ publishedOnly: false })).stalls);
     }
 
     if (pathname === '/api/admin/stalls' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       const name = cleanString(body.name, 200);
       const number = cleanString(body.stall_number, 40);
       if (!name || !number) throw new HttpError(400, 'Stall name and stall number are required.');
-      const result = db.prepare(`
-        INSERT INTO stalls (name, category, description, stall_number, location, image_url, contact_info, glyph, sort_order, is_published, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        name, cleanString(body.category, 80) || 'General', String(body.description || ''),
-        number, cleanString(body.location, 200), cleanString(body.image_url, 1000),
-        cleanString(body.contact, 300), cleanString(body.glyph, 20), int(body.sort_order),
-        body.is_published === false || body.is_published === 0 || body.is_published === '0' ? 0 : 1,
-        nowIso()
-      );
-      return sendJson(res, 201, { success: true, id: Number(result.lastInsertRowid) });
+      const id = await nextId('stalls');
+      await col('stalls').insertOne({
+        id,
+        name,
+        category: cleanString(body.category, 80) || 'General',
+        description: String(body.description || ''),
+        stall_number: number,
+        location: cleanString(body.location, 200),
+        image_url: cleanString(body.image_url, 1000),
+        contact_info: cleanString(body.contact, 300),
+        glyph: cleanString(body.glyph, 20),
+        sort_order: int(body.sort_order),
+        is_published: body.is_published === false || body.is_published === 0 || body.is_published === '0' ? 0 : 1,
+        created_at: nowIso(),
+        updated_at: nowIso()
+      });
+      return sendJson(res, 201, { success: true, id });
     }
 
     const adminStall = pathname.match(/^\/api\/admin\/stalls\/(\d+)$/);
     if (adminStall) {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const id = Number(adminStall[1]);
-      const current = db.prepare('SELECT * FROM stalls WHERE id = ?').get(id);
+      const current = await col('stalls').findOne({ id });
       if (!current) throw new HttpError(404, 'Stall not found.');
       if (method === 'PUT') {
         const body = await readBody(req);
-        db.prepare(`
-          UPDATE stalls SET name = ?, category = ?, description = ?, stall_number = ?, location = ?,
-            image_url = ?, contact_info = ?, glyph = ?, sort_order = ?, is_published = ?, updated_at = ?
-          WHERE id = ?
-        `).run(
-          body.name !== undefined ? cleanString(body.name, 200) : current.name,
-          body.category !== undefined ? cleanString(body.category, 80) : current.category,
-          body.description !== undefined ? String(body.description || '') : current.description,
-          body.stall_number !== undefined ? cleanString(body.stall_number, 40) : current.stall_number,
-          body.location !== undefined ? cleanString(body.location, 200) : current.location,
-          body.image_url !== undefined ? cleanString(body.image_url, 1000) : current.image_url,
-          body.contact !== undefined ? cleanString(body.contact, 300) : current.contact_info,
-          body.glyph !== undefined ? cleanString(body.glyph, 20) : current.glyph,
-          body.sort_order !== undefined ? int(body.sort_order) : current.sort_order,
-          body.is_published !== undefined ? (bool(body.is_published) ? 1 : 0) : current.is_published,
-          nowIso(), id
-        );
+        await col('stalls').updateOne({ id }, {
+          $set: {
+            name: body.name !== undefined ? cleanString(body.name, 200) : current.name,
+            category: body.category !== undefined ? cleanString(body.category, 80) : current.category,
+            description: body.description !== undefined ? String(body.description || '') : current.description,
+            stall_number: body.stall_number !== undefined ? cleanString(body.stall_number, 40) : current.stall_number,
+            location: body.location !== undefined ? cleanString(body.location, 200) : current.location,
+            image_url: body.image_url !== undefined ? cleanString(body.image_url, 1000) : current.image_url,
+            contact_info: body.contact !== undefined ? cleanString(body.contact, 300) : current.contact_info,
+            glyph: body.glyph !== undefined ? cleanString(body.glyph, 20) : current.glyph,
+            sort_order: body.sort_order !== undefined ? int(body.sort_order) : current.sort_order,
+            is_published: body.is_published !== undefined ? (bool(body.is_published) ? 1 : 0) : current.is_published,
+            updated_at: nowIso()
+          }
+        });
         return sendJson(res, 200, { success: true });
       }
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM stalls WHERE id = ?').run(id);
-        db.prepare('UPDATE stall_registrations SET stall_id = NULL WHERE stall_id = ?').run(id);
+        await col('stalls').deleteOne({ id });
+        await col('stall_registrations').updateMany({ stall_id: id }, { $set: { stall_id: null } });
         return sendJson(res, 200, { success: true });
       }
     }
 
     /* ---------- admin announcements ---------- */
     if (pathname === '/api/admin/announcements' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, db.prepare('SELECT * FROM announcements ORDER BY pinned DESC, id DESC').all());
+      if (!await requireAdmin(req, res)) return;
+      const rows = await col('announcements').find({}, { projection: { _id: 0 } }).sort({ pinned: -1, id: -1 }).toArray();
+      return sendJson(res, 200, rows);
     }
 
     if (pathname === '/api/admin/announcements' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       const title = cleanString(body.title, 200);
       const content = cleanString(body.content, 5000);
       if (!title || !content) throw new HttpError(400, 'Announcement title and content are required.');
-      const result = db.prepare(`
-        INSERT INTO announcements (title, content, priority, is_active, show_banner, show_popup, pinned, link_url, link_label, starts_at, expires_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        title, content, cleanString(body.priority, 20) || 'normal',
-        body.is_active === false || body.is_active === 0 ? 0 : 1,
-        bool(body.show_banner) ? 1 : 0, bool(body.show_popup) ? 1 : 0, bool(body.pinned) ? 1 : 0,
-        cleanString(body.link_url, 1000), cleanString(body.link_label, 120),
-        isoOrNull(body.starts_at), isoOrNull(body.expires_at), nowIso()
-      );
-      return sendJson(res, 201, { success: true, id: Number(result.lastInsertRowid) });
+      const id = await nextId('announcements');
+      await col('announcements').insertOne({
+        id,
+        title,
+        content,
+        priority: cleanString(body.priority, 20) || 'normal',
+        is_active: body.is_active === false || body.is_active === 0 ? 0 : 1,
+        show_banner: bool(body.show_banner) ? 1 : 0,
+        show_popup: bool(body.show_popup) ? 1 : 0,
+        pinned: bool(body.pinned) ? 1 : 0,
+        link_url: cleanString(body.link_url, 1000),
+        link_label: cleanString(body.link_label, 120),
+        starts_at: isoOrNull(body.starts_at),
+        expires_at: isoOrNull(body.expires_at),
+        created_at: nowIso(),
+        updated_at: nowIso()
+      });
+      return sendJson(res, 201, { success: true, id });
     }
 
     const adminAnnouncement = pathname.match(/^\/api\/admin\/announcements\/(\d+)$/);
     if (adminAnnouncement) {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const id = Number(adminAnnouncement[1]);
-      const current = db.prepare('SELECT * FROM announcements WHERE id = ?').get(id);
+      const current = await col('announcements').findOne({ id });
       if (!current) throw new HttpError(404, 'Announcement not found.');
       if (method === 'PUT') {
         const body = await readBody(req);
-        db.prepare(`
-          UPDATE announcements SET title = ?, content = ?, priority = ?, is_active = ?, show_banner = ?,
-            show_popup = ?, pinned = ?, link_url = ?, link_label = ?, starts_at = ?, expires_at = ?, updated_at = ?
-          WHERE id = ?
-        `).run(
-          body.title !== undefined ? cleanString(body.title, 200) : current.title,
-          body.content !== undefined ? cleanString(body.content, 5000) : current.content,
-          body.priority !== undefined ? cleanString(body.priority, 20) : current.priority,
-          body.is_active !== undefined ? (bool(body.is_active) ? 1 : 0) : current.is_active,
-          body.show_banner !== undefined ? (bool(body.show_banner) ? 1 : 0) : current.show_banner,
-          body.show_popup !== undefined ? (bool(body.show_popup) ? 1 : 0) : current.show_popup,
-          body.pinned !== undefined ? (bool(body.pinned) ? 1 : 0) : current.pinned,
-          body.link_url !== undefined ? cleanString(body.link_url, 1000) : current.link_url,
-          body.link_label !== undefined ? cleanString(body.link_label, 120) : current.link_label,
-          body.starts_at !== undefined ? isoOrNull(body.starts_at) : current.starts_at,
-          body.expires_at !== undefined ? isoOrNull(body.expires_at) : current.expires_at,
-          nowIso(), id
-        );
+        await col('announcements').updateOne({ id }, {
+          $set: {
+            title: body.title !== undefined ? cleanString(body.title, 200) : current.title,
+            content: body.content !== undefined ? cleanString(body.content, 5000) : current.content,
+            priority: body.priority !== undefined ? cleanString(body.priority, 20) : current.priority,
+            is_active: body.is_active !== undefined ? (bool(body.is_active) ? 1 : 0) : current.is_active,
+            show_banner: body.show_banner !== undefined ? (bool(body.show_banner) ? 1 : 0) : current.show_banner,
+            show_popup: body.show_popup !== undefined ? (bool(body.show_popup) ? 1 : 0) : current.show_popup,
+            pinned: body.pinned !== undefined ? (bool(body.pinned) ? 1 : 0) : current.pinned,
+            link_url: body.link_url !== undefined ? cleanString(body.link_url, 1000) : current.link_url,
+            link_label: body.link_label !== undefined ? cleanString(body.link_label, 120) : current.link_label,
+            starts_at: body.starts_at !== undefined ? isoOrNull(body.starts_at) : current.starts_at,
+            expires_at: body.expires_at !== undefined ? isoOrNull(body.expires_at) : current.expires_at,
+            updated_at: nowIso()
+          }
+        });
         return sendJson(res, 200, { success: true });
       }
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM announcements WHERE id = ?').run(id);
+        await col('announcements').deleteOne({ id });
         return sendJson(res, 200, { success: true });
       }
     }
 
     /* ---------- admin schedule ---------- */
     if (pathname === '/api/admin/schedule' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      const rows = db.prepare(`
-        SELECT s.*, e.title AS event_title FROM schedule s
-        LEFT JOIN events e ON e.id = s.event_id
-        ORDER BY s.day ASC, s.starts_at ASC, s.id ASC
-      `).all();
-      return sendJson(res, 200, rows);
+      if (!await requireAdmin(req, res)) return;
+      const [rows, events] = await Promise.all([
+        col('schedule').find({}, { projection: { _id: 0 } }).sort({ day: 1, starts_at: 1, id: 1 }).toArray(),
+        col('events').find({}, { projection: { _id: 0, id: 1, title: 1 } }).toArray()
+      ]);
+      const byId = new Map(events.map(e => [Number(e.id), e.title]));
+      return sendJson(res, 200, rows.map(r => ({ ...r, event_title: r.event_id ? byId.get(Number(r.event_id)) || null : null })));
     }
 
     if (pathname === '/api/admin/schedule' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       const title = cleanString(body.title, 200);
       if (!title) throw new HttpError(400, 'Activity title is required.');
       const startsAt = isoOrNull(body.starts_at) || istStamp(body.date, body.start_time);
       const endsAt = isoOrNull(body.ends_at) || istStamp(body.date, body.end_time) || startsAt;
       if (!startsAt) throw new HttpError(400, 'Pick a date and start time.');
-      const day = cleanString(body.day, 20) || dayLabelFor(startsAt);
-      const result = db.prepare(`
-        INSERT INTO schedule (day, title, category, event_id, starts_at, ends_at, start_time, end_time, venue, description, status, is_published, sort_order, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        day, title, cleanString(body.category, 60), body.event_id ? int(body.event_id) : null,
-        startsAt, endsAt, displayTime(startsAt), displayTime(endsAt),
-        cleanString(body.venue, 200), cleanString(body.description, 2000),
-        cleanString(body.status, 20) || autoStatus(startsAt, endsAt),
-        body.is_published === false || body.is_published === 0 ? 0 : 1,
-        int(body.sort_order), nowIso()
-      );
-      return sendJson(res, 201, { success: true, id: Number(result.lastInsertRowid) });
+      const day = cleanString(body.day, 20) || await dayLabelFor(startsAt);
+      const id = await nextId('schedule');
+      await col('schedule').insertOne({
+        id,
+        day,
+        title,
+        category: cleanString(body.category, 60),
+        event_id: body.event_id ? int(body.event_id) : null,
+        starts_at: startsAt,
+        ends_at: endsAt,
+        start_time: displayTime(startsAt),
+        end_time: displayTime(endsAt),
+        venue: cleanString(body.venue, 200),
+        description: cleanString(body.description, 2000),
+        status: cleanString(body.status, 20) || autoStatus(startsAt, endsAt),
+        is_published: body.is_published === false || body.is_published === 0 ? 0 : 1,
+        sort_order: int(body.sort_order),
+        created_at: nowIso(),
+        updated_at: nowIso()
+      });
+      return sendJson(res, 201, { success: true, id });
     }
 
     const adminSchedule = pathname.match(/^\/api\/admin\/schedule\/(\d+)$/);
     if (adminSchedule) {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const id = Number(adminSchedule[1]);
-      const current = db.prepare('SELECT * FROM schedule WHERE id = ?').get(id);
+      const current = await col('schedule').findOne({ id });
       if (!current) throw new HttpError(404, 'Schedule slot not found.');
       if (method === 'PUT') {
         const body = await readBody(req);
@@ -1142,293 +1267,392 @@ const server = http.createServer(async (req, res) => {
           : (body.date || body.start_time) ? (istStamp(body.date, body.start_time) || current.starts_at) : current.starts_at;
         const endsAt = body.ends_at !== undefined ? isoOrNull(body.ends_at)
           : (body.date || body.end_time) ? (istStamp(body.date, body.end_time) || current.ends_at) : current.ends_at;
-        db.prepare(`
-          UPDATE schedule SET day = ?, title = ?, category = ?, event_id = ?, starts_at = ?, ends_at = ?,
-            start_time = ?, end_time = ?, venue = ?, description = ?, status = ?, is_published = ?, sort_order = ?, updated_at = ?
-          WHERE id = ?
-        `).run(
-          body.day !== undefined ? cleanString(body.day, 20) : (body.date ? dayLabelFor(body.date) : current.day),
-          body.title !== undefined ? cleanString(body.title, 200) : current.title,
-          body.category !== undefined ? cleanString(body.category, 60) : current.category,
-          body.event_id !== undefined ? (body.event_id ? int(body.event_id) : null) : current.event_id,
-          startsAt, endsAt, displayTime(startsAt), displayTime(endsAt),
-          body.venue !== undefined ? cleanString(body.venue, 200) : current.venue,
-          body.description !== undefined ? cleanString(body.description, 2000) : current.description,
-          body.status !== undefined ? cleanString(body.status, 20) : autoStatus(startsAt, endsAt),
-          body.is_published !== undefined ? (bool(body.is_published) ? 1 : 0) : current.is_published,
-          body.sort_order !== undefined ? int(body.sort_order) : current.sort_order,
-          nowIso(), id
-        );
+        await col('schedule').updateOne({ id }, {
+          $set: {
+            day: body.day !== undefined ? cleanString(body.day, 20) : (body.date ? await dayLabelFor(body.date) : current.day),
+            title: body.title !== undefined ? cleanString(body.title, 200) : current.title,
+            category: body.category !== undefined ? cleanString(body.category, 60) : current.category,
+            event_id: body.event_id !== undefined ? (body.event_id ? int(body.event_id) : null) : current.event_id,
+            starts_at: startsAt,
+            ends_at: endsAt,
+            start_time: displayTime(startsAt),
+            end_time: displayTime(endsAt),
+            venue: body.venue !== undefined ? cleanString(body.venue, 200) : current.venue,
+            description: body.description !== undefined ? cleanString(body.description, 2000) : current.description,
+            status: body.status !== undefined ? cleanString(body.status, 20) : autoStatus(startsAt, endsAt),
+            is_published: body.is_published !== undefined ? (bool(body.is_published) ? 1 : 0) : current.is_published,
+            sort_order: body.sort_order !== undefined ? int(body.sort_order) : current.sort_order,
+            updated_at: nowIso()
+          }
+        });
         return sendJson(res, 200, { success: true });
       }
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM schedule WHERE id = ?').run(id);
+        await col('schedule').deleteOne({ id });
         return sendJson(res, 200, { success: true });
       }
     }
 
     /* ---------- admin categories ---------- */
     if (pathname === '/api/admin/categories' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, db.prepare('SELECT * FROM categories ORDER BY sort_order ASC, id ASC').all());
+      if (!await requireAdmin(req, res)) return;
+      const rows = await col('categories').find({}, { projection: { _id: 0 } }).sort({ sort_order: 1, id: 1 }).toArray();
+      return sendJson(res, 200, rows);
     }
 
     if (pathname === '/api/admin/categories' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       const name = cleanString(body.name, 100);
       if (!name) throw new HttpError(400, 'Category name is required.');
-      const slug = uniqueSlug(body.slug || name, 'categories');
-      const result = db.prepare('INSERT INTO categories (slug, name, glyph, sort_order) VALUES (?, ?, ?, ?)')
-        .run(slug, name, cleanString(body.glyph, 10), int(body.sort_order));
-      return sendJson(res, 201, { success: true, id: Number(result.lastInsertRowid), slug });
+      const slug = await uniqueSlug(body.slug || name, 'categories');
+      const id = await nextId('categories');
+      await col('categories').insertOne({ id, slug, name, glyph: cleanString(body.glyph, 10), sort_order: int(body.sort_order) });
+      return sendJson(res, 201, { success: true, id, slug });
     }
 
     const adminCategory = pathname.match(/^\/api\/admin\/categories\/(\d+)$/);
     if (adminCategory) {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const id = Number(adminCategory[1]);
-      const current = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
+      const current = await col('categories').findOne({ id });
       if (!current) throw new HttpError(404, 'Category not found.');
       if (method === 'PUT') {
         const body = await readBody(req);
-        db.prepare('UPDATE categories SET name = ?, glyph = ?, sort_order = ? WHERE id = ?')
-          .run(
-            body.name !== undefined ? cleanString(body.name, 100) : current.name,
-            body.glyph !== undefined ? cleanString(body.glyph, 10) : current.glyph,
-            body.sort_order !== undefined ? int(body.sort_order) : current.sort_order,
-            id
-          );
+        await col('categories').updateOne({ id }, {
+          $set: {
+            name: body.name !== undefined ? cleanString(body.name, 100) : current.name,
+            glyph: body.glyph !== undefined ? cleanString(body.glyph, 10) : current.glyph,
+            sort_order: body.sort_order !== undefined ? int(body.sort_order) : current.sort_order
+          }
+        });
         return sendJson(res, 200, { success: true });
       }
       if (method === 'DELETE') {
-        const used = db.prepare('SELECT COUNT(*) AS c FROM events WHERE lower(category) = lower(?)').get(current.slug).c;
+        const used = await col('events').countDocuments({ category: { $regex: `^${String(current.slug).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } });
         if (used > 0) throw new HttpError(409, `${used} event(s) use this category. Move them first.`);
-        db.prepare('DELETE FROM categories WHERE id = ?').run(id);
+        await col('categories').deleteOne({ id });
         return sendJson(res, 200, { success: true });
       }
     }
 
     /* ---------- admin sponsors / team ---------- */
     if (pathname === '/api/admin/sponsors' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, db.prepare('SELECT * FROM sponsors ORDER BY tier_rank ASC, sort_order ASC, id ASC').all());
+      if (!await requireAdmin(req, res)) return;
+      const rows = await col('sponsors').find({}, { projection: { _id: 0 } }).sort({ tier_rank: 1, sort_order: 1, id: 1 }).toArray();
+      return sendJson(res, 200, rows);
     }
     if (pathname === '/api/admin/sponsors' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       const name = cleanString(body.name, 200);
       if (!name) throw new HttpError(400, 'Sponsor name is required.');
-      const result = db.prepare('INSERT INTO sponsors (name, tier, tier_rank, logo_url, website_url, sort_order) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(name, cleanString(body.tier, 80) || 'Partner', int(body.tier_rank, 9), cleanString(body.logo_url, 1000), cleanString(body.website_url, 1000), int(body.sort_order));
-      return sendJson(res, 201, { success: true, id: Number(result.lastInsertRowid) });
+      const id = await nextId('sponsors');
+      await col('sponsors').insertOne({
+        id, name,
+        tier: cleanString(body.tier, 80) || 'Partner',
+        tier_rank: int(body.tier_rank, 9),
+        logo_url: cleanString(body.logo_url, 1000),
+        website_url: cleanString(body.website_url, 1000),
+        sort_order: int(body.sort_order)
+      });
+      return sendJson(res, 201, { success: true, id });
     }
     const adminSponsor = pathname.match(/^\/api\/admin\/sponsors\/(\d+)$/);
     if (adminSponsor) {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const id = Number(adminSponsor[1]);
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM sponsors WHERE id = ?').run(id);
+        await col('sponsors').deleteOne({ id });
         return sendJson(res, 200, { success: true });
       }
       if (method === 'PUT') {
         const body = await readBody(req);
-        db.prepare('UPDATE sponsors SET name = ?, tier = ?, tier_rank = ?, logo_url = ?, website_url = ?, sort_order = ? WHERE id = ?')
-          .run(cleanString(body.name, 200), cleanString(body.tier, 80), int(body.tier_rank, 9), cleanString(body.logo_url, 1000), cleanString(body.website_url, 1000), int(body.sort_order), id);
+        await col('sponsors').updateOne({ id }, {
+          $set: {
+            name: cleanString(body.name, 200),
+            tier: cleanString(body.tier, 80),
+            tier_rank: int(body.tier_rank, 9),
+            logo_url: cleanString(body.logo_url, 1000),
+            website_url: cleanString(body.website_url, 1000),
+            sort_order: int(body.sort_order)
+          }
+        });
         return sendJson(res, 200, { success: true });
       }
     }
 
     if (pathname === '/api/admin/team' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, db.prepare('SELECT * FROM team_members ORDER BY sort_order ASC, id ASC').all());
+      if (!await requireAdmin(req, res)) return;
+      const rows = await col('team_members').find({}, { projection: { _id: 0 } }).sort({ sort_order: 1, id: 1 }).toArray();
+      return sendJson(res, 200, rows);
     }
     if (pathname === '/api/admin/team' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       const name = cleanString(body.name, 200);
       if (!name) throw new HttpError(400, 'Team member name is required.');
-      const result = db.prepare('INSERT INTO team_members (name, role, team_group, contact, photo_url, sort_order) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(name, cleanString(body.role, 120), cleanString(body.team_group, 80) || 'Team', cleanString(body.contact, 200), cleanString(body.photo_url, 1000), int(body.sort_order));
-      return sendJson(res, 201, { success: true, id: Number(result.lastInsertRowid) });
+      const id = await nextId('team_members');
+      await col('team_members').insertOne({
+        id, name,
+        role: cleanString(body.role, 120),
+        team_group: cleanString(body.team_group, 80) || 'Team',
+        contact: cleanString(body.contact, 200),
+        photo_url: cleanString(body.photo_url, 1000),
+        sort_order: int(body.sort_order)
+      });
+      return sendJson(res, 201, { success: true, id });
     }
     const adminTeam = pathname.match(/^\/api\/admin\/team\/(\d+)$/);
     if (adminTeam) {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const id = Number(adminTeam[1]);
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM team_members WHERE id = ?').run(id);
+        await col('team_members').deleteOne({ id });
         return sendJson(res, 200, { success: true });
       }
       if (method === 'PUT') {
         const body = await readBody(req);
-        db.prepare('UPDATE team_members SET name = ?, role = ?, team_group = ?, contact = ?, photo_url = ?, sort_order = ? WHERE id = ?')
-          .run(cleanString(body.name, 200), cleanString(body.role, 120), cleanString(body.team_group, 80), cleanString(body.contact, 200), cleanString(body.photo_url, 1000), int(body.sort_order), id);
+        await col('team_members').updateOne({ id }, {
+          $set: {
+            name: cleanString(body.name, 200),
+            role: cleanString(body.role, 120),
+            team_group: cleanString(body.team_group, 80),
+            contact: cleanString(body.contact, 200),
+            photo_url: cleanString(body.photo_url, 1000),
+            sort_order: int(body.sort_order)
+          }
+        });
         return sendJson(res, 200, { success: true });
       }
     }
 
-    /* ---------- admin registrations ---------- */
-    if (pathname === '/api/admin/registrations' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, registrationsWithEvents());
+    /* =====================================================================
+       admin: fest registrations (students)
+       ===================================================================== */
+
+    /* The list the admin panel shows. ?status=pending narrows it. */
+    if ((pathname === '/api/admin/students' || pathname === '/api/admin/registrations') && method === 'GET') {
+      if (!await requireAdmin(req, res)) return;
+      const filter = {};
+      const wanted = cleanString(parsedUrl.query.status, 20).toLowerCase();
+      if (STUDENT_STATES.has(wanted)) filter.status = wanted;
+      const type = cleanString(parsedUrl.query.type, 20).toLowerCase();
+      if (UNIVERSITY_TYPES.has(type)) filter.university_type = type;
+      return sendJson(res, 200, await adminStudents(filter));
     }
 
-    if (pathname === '/api/admin/registrations' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
-      const body = await readBody(req);
-      const fullName = cleanString(body.full_name, 120);
-      const email = cleanString(body.email, 200).toLowerCase();
-      const phoneRaw = cleanString(body.phone, 40);
-      const phone = phoneRaw ? normalisePhone(phoneRaw) : '';
-      if (!fullName) throw new HttpError(400, 'Student name is required.');
-      if (!EMAIL_RE.test(email)) throw new HttpError(400, 'A valid email is required.');
-      if (phoneRaw && !phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number, or leave it empty.');
-      if (findRegistrationByEmail(email)) throw new HttpError(409, 'A registration with this email already exists. Edit it instead.');
-      const eventIds = (Array.isArray(body.selected_event_ids) ? body.selected_event_ids : []).map(v => int(v)).filter(Boolean);
-      const created = transaction(() => {
-        const studentId = nextStudentId();
-        const result = db.prepare(`
-          INSERT INTO registrations (
-            student_id, full_name, email, phone, gender, university_type, university_name,
-            course, year_of_study, roll_number, city,
-            payment_ref, payment_proof_url, payment_status, source, notes, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)
-        `).run(
-          studentId, fullName, email, phone, cleanString(body.gender, 20), universityType(body.university_type),
-          cleanString(body.university_name, 200), cleanString(body.course, 120), cleanString(body.year_of_study, 40),
-          cleanString(body.roll_number, 60), cleanString(body.city, 80),
-          cleanString(body.payment_ref, 120), cleanString(body.payment_proof_url, 1000),
-          paymentState(body.payment_status), cleanString(body.notes, 2000), nowIso()
-        );
-        const insertLink = db.prepare('INSERT OR IGNORE INTO student_events (student_id, event_id, event_title) VALUES (?, ?, ?)');
-        const findEvent = db.prepare('SELECT id, title FROM events WHERE id = ?');
-        for (const eventId of eventIds) {
-          const event = findEvent.get(eventId);
-          if (event) insertLink.run(studentId, event.id, event.title);
-        }
-        return { id: Number(result.lastInsertRowid), studentId };
+    /* An ID card photo, served only to a logged-in admin. */
+    const idCardRoute = pathname.match(/^\/api\/admin\/students\/([a-f0-9]{24})\/id-card$/i);
+    if (idCardRoute && method === 'GET') {
+      if (!await requireAdmin(req, res)) return;
+      const student = await col('students').findOne({ _id: new ObjectId(idCardRoute[1]) }, { projection: { id_card_file: 1 } });
+      if (!student || !student.id_card_file) throw new HttpError(404, 'No ID card on file.');
+      const fileName = path.basename(String(student.id_card_file));
+      const filePath = path.join(ID_CARD_DIR, fileName);
+      if (!filePath.startsWith(ID_CARD_DIR + path.sep) || !fs.existsSync(filePath)) {
+        throw new HttpError(404, 'The ID card image is missing from storage.');
+      }
+      res.writeHead(200, {
+        'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+        /* Personal document: never cached by shared caches, never indexed. */
+        'Cache-Control': 'private, no-store',
+        'X-Robots-Tag': 'noindex, nofollow',
+        ...SECURITY_HEADERS
       });
-      return sendJson(res, 201, { success: true, id: created.id, student_id: created.studentId });
+      return fs.createReadStream(filePath).pipe(res);
     }
 
-    const adminRegistration = pathname.match(/^\/api\/admin\/registrations\/(\d+)$/);
-    if (adminRegistration) {
-      if (!requireAdmin(req, res)) return;
-      const id = Number(adminRegistration[1]);
-      const current = db.prepare('SELECT * FROM registrations WHERE id = ?').get(id);
+    /* Approve, reject or check in one student. */
+    const studentAction = pathname.match(/^\/api\/admin\/students\/([a-f0-9]{24})\/(approve|reject|check-in|undo-check-in)$/i);
+    if (studentAction && method === 'POST') {
+      if (!await requireAdmin(req, res)) return;
+      const student = await col('students').findOne({ _id: new ObjectId(studentAction[1]) });
+      if (!student) throw new HttpError(404, 'Registration not found.');
+      const action = studentAction[2].toLowerCase();
+      const adminName = req.admin.username || 'admin';
+
+      if (action === 'approve') {
+        return sendJson(res, 200, await approveStudent(student, adminName));
+      }
+      if (action === 'reject') {
+        const body = await readBody(req);
+        return sendJson(res, 200, await rejectStudent(student, body.reason, adminName));
+      }
+      if (action === 'check-in') {
+        if (student.status !== 'approved') throw new HttpError(400, 'Only approved students can be checked in.');
+        if (student.checked_in_at) {
+          throw new HttpError(409, `Already checked in at ${student.checked_in_at}.`, { checked_in_at: student.checked_in_at });
+        }
+        const stamp = nowIso();
+        const done = await col('students').updateOne(
+          { _id: student._id, checked_in_at: null },
+          { $set: { checked_in_at: stamp, updated_at: stamp } }
+        );
+        if (!done.modifiedCount) throw new HttpError(409, 'That ticket was just checked in on another device.');
+        return sendJson(res, 200, { success: true, message: 'Checked in.', checked_in_at: stamp });
+      }
+      /* undo-check-in: for a mistaken scan at the gate */
+      await col('students').updateOne({ _id: student._id }, { $set: { checked_in_at: null, updated_at: nowIso() } });
+      return sendJson(res, 200, { success: true, message: 'Check-in undone.' });
+    }
+
+    /* Look a ticket up at the gate, by ticket ID. */
+    if (pathname === '/api/admin/students/scan' && method === 'POST') {
+      if (!await requireAdmin(req, res)) return;
+      const body = await readBody(req);
+      const ticket = cleanString(body.ticket_id, 40).toUpperCase();
+      if (!ticket) throw new HttpError(400, 'Enter or scan a ticket ID.');
+      const student = await col('students').findOne({ ticket_id: ticket });
+      if (!student) throw new HttpError(404, 'No ticket matches that ID.');
+      return sendJson(res, 200, {
+        found: true,
+        student: {
+          id: String(student._id),
+          ticket_id: student.ticket_id,
+          full_name: student.full_name,
+          university_type: student.university_type,
+          university_name: student.university_name || '',
+          status: student.status,
+          checked_in_at: student.checked_in_at || null
+        }
+      });
+    }
+
+    /* Edit or delete one registration. */
+    const adminStudent = pathname.match(/^\/api\/admin\/(?:students|registrations)\/([a-f0-9]{24})$/i);
+    if (adminStudent) {
+      if (!await requireAdmin(req, res)) return;
+      const _id = new ObjectId(adminStudent[1]);
+      const current = await col('students').findOne({ _id });
       if (!current) throw new HttpError(404, 'Registration not found.');
+
       if (method === 'PUT') {
         const body = await readBody(req);
         const pick = (key, max) => (body[key] !== undefined ? cleanString(body[key], max) : (current[key] || ''));
         const email = body.email !== undefined ? cleanString(body.email, 200).toLowerCase() : current.email;
         if (!EMAIL_RE.test(email)) throw new HttpError(400, 'A valid email is required.');
-        if (email !== String(current.email).toLowerCase()) {
-          const clash = db.prepare('SELECT id FROM registrations WHERE lower(email) = ? AND id <> ?').get(email, id);
-          if (clash) throw new HttpError(409, 'Another registration already uses this email.');
-        }
-        let phone = current.phone || '';
+        let phone = current.phone;
         if (body.phone !== undefined) {
-          const raw = cleanString(body.phone, 40);
-          phone = raw ? normalisePhone(raw) : '';
-          if (raw && !phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number, or leave it empty.');
+          phone = normalisePhone(body.phone);
+          if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
         }
         const fullName = pick('full_name', 120);
         if (!fullName) throw new HttpError(400, 'Student name is required.');
-        transaction(() => {
-          db.prepare(`
-            UPDATE registrations SET full_name = ?, email = ?, phone = ?, gender = ?, university_type = ?, university_name = ?,
-              course = ?, year_of_study = ?, roll_number = ?, city = ?,
-              payment_ref = ?, payment_proof_url = ?, payment_status = ?, notes = ?, updated_at = ?
-            WHERE id = ?
-          `).run(
-            fullName, email, phone, pick('gender', 20),
-            body.university_type !== undefined ? universityType(body.university_type) : current.university_type,
-            pick('university_name', 200), pick('course', 120), pick('year_of_study', 40),
-            pick('roll_number', 60), pick('city', 80),
-            pick('payment_ref', 120), pick('payment_proof_url', 1000),
-            body.payment_status !== undefined ? paymentState(body.payment_status, current.payment_status) : current.payment_status,
-            pick('notes', 2000), nowIso(), id
-          );
-          if (Array.isArray(body.selected_event_ids)) {
-            db.prepare('DELETE FROM student_events WHERE student_id = ?').run(current.student_id);
-            const insert = db.prepare('INSERT OR IGNORE INTO student_events (student_id, event_id, event_title) VALUES (?, ?, ?)');
-            const findEvent = db.prepare('SELECT id, title FROM events WHERE id = ?');
-            for (const eventId of body.selected_event_ids.map(v => int(v)).filter(Boolean)) {
-              const event = findEvent.get(eventId);
-              if (event) insert.run(current.student_id, event.id, event.title);
-            }
+        const clash = await col('students').findOne({
+          _id: { $ne: _id },
+          $or: [{ email }, { phone }]
+        }, { projection: { email: 1 } });
+        if (clash) throw new HttpError(409, 'Another registration already uses that email or mobile number.');
+
+        const update = {
+          full_name: fullName,
+          email,
+          phone,
+          university_type: body.university_type !== undefined ? universityType(body.university_type) : current.university_type,
+          university_name: pick('university_name', 200),
+          enrollment_number: pick('enrollment_number', 60),
+          notes: pick('notes', 2000),
+          updated_at: nowIso()
+        };
+        if (body.amount !== undefined) update.amount = Math.max(0, int(body.amount));
+        if (body.utr !== undefined) {
+          const utr = normaliseUtr(body.utr);
+          if (!utr) throw new HttpError(400, 'Enter a valid UTR / transaction ID.');
+          if (utr !== current.utr) {
+            const used = await col('students').findOne({ utr, _id: { $ne: _id } }, { projection: { _id: 1 } });
+            if (used) throw new HttpError(409, 'Another registration already uses that UTR.');
           }
-        });
+          update.utr = utr;
+        }
+        /* Status is changed through approve / reject, not by editing a field,
+           so a ticket is only ever issued by the approval path. */
+        try {
+          await col('students').updateOne({ _id }, { $set: update });
+        } catch (err) {
+          if (err && err.code === 11000) throw new HttpError(409, 'Another registration already uses those details.');
+          throw err;
+        }
         return sendJson(res, 200, { success: true });
       }
+
       if (method === 'DELETE') {
-        transaction(() => {
-          db.prepare('DELETE FROM student_events WHERE student_id = ?').run(current.student_id);
-          db.prepare('DELETE FROM registrations WHERE id = ?').run(id);
-        });
+        if (current.id_card_file) {
+          const filePath = path.join(ID_CARD_DIR, path.basename(String(current.id_card_file)));
+          if (filePath.startsWith(ID_CARD_DIR + path.sep)) {
+            try { fs.unlinkSync(filePath); } catch { /* already gone */ }
+          }
+        }
+        await col('student_events').deleteMany({ student_ref: String(_id) });
+        await col('students').deleteOne({ _id });
         return sendJson(res, 200, { success: true });
       }
     }
 
     if (pathname === '/api/admin/stall-registrations' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       return sendJson(res, 200, stallRegistrationData());
     }
 
     if (pathname === '/api/admin/stall-registrations' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       const fullName = cleanString(body.full_name, 200);
       if (!fullName) throw new HttpError(400, 'Contact person name is required.');
-      const result = db.prepare(`
-        INSERT INTO stall_registrations (stall_id, team_name, full_name, email, phone, college, description, payment_ref, payment_proof_url, status, source, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        body.stall_id ? int(body.stall_id) : null, cleanString(body.team_name, 200), fullName,
-        cleanString(body.email, 200).toLowerCase(), cleanString(body.phone, 40), cleanString(body.college, 200),
-        cleanString(body.description, 2000), cleanString(body.payment_ref, 120), cleanString(body.payment_proof_url, 1000),
-        cleanString(body.status, 20) || 'pending', 'admin', nowIso()
-      );
-      return sendJson(res, 201, { success: true, id: Number(result.lastInsertRowid) });
+      const id = await nextId('stall_registrations');
+      await col('stall_registrations').insertOne({
+        id,
+        stall_id: body.stall_id ? int(body.stall_id) : null,
+        team_name: cleanString(body.team_name, 200),
+        full_name: fullName,
+        email: cleanString(body.email, 200).toLowerCase(),
+        phone: cleanString(body.phone, 40),
+        college: cleanString(body.college, 200),
+        description: cleanString(body.description, 2000),
+        payment_ref: cleanString(body.payment_ref, 120),
+        payment_proof_url: cleanString(body.payment_proof_url, 1000),
+        status: cleanString(body.status, 20) || 'pending',
+        source: 'admin',
+        created_at: nowIso(),
+        updated_at: nowIso()
+      });
+      return sendJson(res, 201, { success: true, id });
     }
 
     const adminStallReg = pathname.match(/^\/api\/admin\/stall-registrations\/(\d+)$/);
     if (adminStallReg) {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const id = Number(adminStallReg[1]);
-      const current = db.prepare('SELECT * FROM stall_registrations WHERE id = ?').get(id);
+      const current = await col('stall_registrations').findOne({ id });
       if (!current) throw new HttpError(404, 'Stall registration not found.');
       if (method === 'PUT') {
         const body = await readBody(req);
-        db.prepare(`
-          UPDATE stall_registrations SET stall_id = ?, team_name = ?, full_name = ?, email = ?, phone = ?,
-            college = ?, description = ?, payment_ref = ?, payment_proof_url = ?, status = ?, updated_at = ?
-          WHERE id = ?
-        `).run(
-          body.stall_id !== undefined ? (body.stall_id ? int(body.stall_id) : null) : current.stall_id,
-          body.team_name !== undefined ? cleanString(body.team_name, 200) : current.team_name,
-          body.full_name !== undefined ? cleanString(body.full_name, 200) : current.full_name,
-          body.email !== undefined ? cleanString(body.email, 200).toLowerCase() : current.email,
-          body.phone !== undefined ? cleanString(body.phone, 40) : current.phone,
-          body.college !== undefined ? cleanString(body.college, 200) : current.college,
-          body.description !== undefined ? cleanString(body.description, 2000) : current.description,
-          body.payment_ref !== undefined ? cleanString(body.payment_ref, 120) : current.payment_ref,
-          body.payment_proof_url !== undefined ? cleanString(body.payment_proof_url, 1000) : current.payment_proof_url,
-          body.status !== undefined ? cleanString(body.status, 20) : current.status,
-          nowIso(), id
-        );
+        await col('stall_registrations').updateOne({ id }, {
+          $set: {
+            stall_id: body.stall_id !== undefined ? (body.stall_id ? int(body.stall_id) : null) : current.stall_id,
+            team_name: body.team_name !== undefined ? cleanString(body.team_name, 200) : current.team_name,
+            full_name: body.full_name !== undefined ? cleanString(body.full_name, 200) : current.full_name,
+            email: body.email !== undefined ? cleanString(body.email, 200).toLowerCase() : current.email,
+            phone: body.phone !== undefined ? cleanString(body.phone, 40) : current.phone,
+            college: body.college !== undefined ? cleanString(body.college, 200) : current.college,
+            description: body.description !== undefined ? cleanString(body.description, 2000) : current.description,
+            payment_ref: body.payment_ref !== undefined ? cleanString(body.payment_ref, 120) : current.payment_ref,
+            payment_proof_url: body.payment_proof_url !== undefined ? cleanString(body.payment_proof_url, 1000) : current.payment_proof_url,
+            status: body.status !== undefined ? cleanString(body.status, 20) : current.status,
+            updated_at: nowIso()
+          }
+        });
         return sendJson(res, 200, { success: true });
       }
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM stall_registrations WHERE id = ?').run(id);
+        await col('stall_registrations').deleteOne({ id });
         return sendJson(res, 200, { success: true });
       }
     }
 
-    /* ---------- Google Form import ---------- */
+    /* ---------- stall application import (CSV) ---------- */
     if (pathname === '/api/admin/import/stalls' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       if (!body.csv) throw new HttpError(400, 'Upload a CSV first.');
       const rows = parseCsv(String(body.csv));
@@ -1436,34 +1660,42 @@ const server = http.createServer(async (req, res) => {
       const map = headerMap(rows[0]);
       let imported = 0;
       let skipped = 0;
-      const insert = db.prepare(`
-        INSERT INTO stall_registrations (stall_id, team_name, full_name, email, phone, college, description, payment_ref, payment_proof_url, status, source, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'csv-import', ?)
-      `);
+      const docs = [];
       for (const row of rows.slice(1)) {
         const get = key => (map[key] === undefined ? '' : row[map[key]] || '');
         const email = cleanString(get('email'), 200).toLowerCase();
         const name = cleanString(get('name'), 200);
         if (!email && !name) { skipped += 1; continue; }
-        insert.run(
-          null, cleanString(get('college'), 200), name || 'Stall applicant', email,
-          cleanString(get('phone'), 40), cleanString(get('college'), 200), cleanString(get('amount'), 500),
-          cleanString(get('ref'), 120), cleanString(get('proof'), 1000),
-          body.verify ? 'verified' : 'pending', nowIso()
-        );
+        docs.push({
+          id: await nextId('stall_registrations'),
+          stall_id: null,
+          team_name: cleanString(get('college'), 200),
+          full_name: name || 'Stall applicant',
+          email,
+          phone: cleanString(get('phone'), 40),
+          college: cleanString(get('college'), 200),
+          description: cleanString(get('amount'), 500),
+          payment_ref: cleanString(get('ref'), 120),
+          payment_proof_url: cleanString(get('proof'), 1000),
+          status: body.verify ? 'verified' : 'pending',
+          source: 'csv-import',
+          created_at: nowIso(),
+          updated_at: nowIso()
+        });
         imported += 1;
       }
+      if (docs.length) await col('stall_registrations').insertMany(docs);
       return sendJson(res, 200, { success: true, imported, skipped });
     }
 
     /* ---------- media ---------- */
     if (pathname === '/api/admin/media' && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
-      return sendJson(res, 200, db.prepare('SELECT * FROM media ORDER BY id DESC').all());
+      if (!await requireAdmin(req, res)) return;
+      return sendJson(res, 200, await col('media').find({}, { projection: { _id: 0 } }).sort({ id: -1 }).toArray());
     }
 
     if (pathname === '/api/admin/upload' && method === 'POST') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const body = await readBody(req);
       const match = String(body.data || '').match(/^data:([a-z0-9/+.-]+);base64,(.+)$/i);
       const mime = cleanString(body.mime || (match && match[1]), 80).toLowerCase();
@@ -1476,75 +1708,58 @@ const server = http.createServer(async (req, res) => {
       const filename = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${allowed[mime]}`;
       fs.writeFileSync(path.join(UPLOAD_DIR, filename), raw);
       const url = `/uploads/${filename}`;
-      const result = db.prepare('INSERT INTO media (filename, url, mime, size, alt) VALUES (?, ?, ?, ?, ?)')
-        .run(filename, url, mime, raw.length, cleanString(body.alt, 200));
+      const id = await nextId('media');
+      await col('media').insertOne({
+        id, filename, url, mime, size: raw.length, alt: cleanString(body.alt, 200), created_at: nowIso()
+      });
       return sendJson(res, 201, {
         success: true,
-        media: { id: Number(result.lastInsertRowid), filename, url, mime, size: raw.length }
+        media: { id, filename, url, mime, size: raw.length }
       });
     }
 
     const adminMedia = pathname.match(/^\/api\/admin\/media\/(\d+)$/);
     if (adminMedia && method === 'DELETE') {
-      if (!requireAdmin(req, res)) return;
-      const row = db.prepare('SELECT * FROM media WHERE id = ?').get(Number(adminMedia[1]));
+      if (!await requireAdmin(req, res)) return;
+      const row = await col('media').findOne({ id: Number(adminMedia[1]) });
       if (!row) throw new HttpError(404, 'File not found.');
       const fileName = path.basename(row.filename);
       const filePath = path.join(UPLOAD_DIR, fileName);
       if (filePath.startsWith(UPLOAD_DIR) && fs.existsSync(filePath)) fs.unlinkSync(filePath);
-      db.prepare('DELETE FROM media WHERE id = ?').run(row.id);
+      await col('media').deleteOne({ id: row.id });
       return sendJson(res, 200, { success: true });
     }
 
-    /* ---------- exports ---------- */
+    /* ---------- exports ----------
+       Per-event rosters and the master workbook wait until the event list is
+       final. These two cover the fest registrations themselves. */
     if (pathname.startsWith('/api/admin/export/') && method === 'GET') {
-      if (!requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res)) return;
       const stamp = new Date().toISOString().slice(0, 10);
 
-      if (pathname === '/api/admin/export/registrations.csv') {
-        return sendCsv(res, `Daksham-Registrations-${stamp}.csv`, registrationSheetRows());
+      if (pathname === '/api/admin/export/registrations.csv' || pathname === '/api/admin/export/students.csv') {
+        const rows = await adminStudents();
+        return sendCsv(res, `Daksham-Registrations-${stamp}.csv`, studentSheetRows(rows));
       }
-      if (pathname === '/api/admin/export/registrations.xlsx') {
-        return sendXlsx(res, `Daksham-Registrations-${stamp}.xlsx`, [{ name: 'Registrations', rows: registrationSheetRows() }]);
-      }
-      if (pathname === '/api/admin/export/events-participation.csv' || pathname === '/api/admin/export/events.csv') {
-        return sendCsv(res, `Daksham-Event-Participation-${stamp}.csv`, participationSheetRows());
-      }
-      if (pathname === '/api/admin/export/events-participation.xlsx' || pathname === '/api/admin/export/events.xlsx') {
-        const sheets = [{ name: 'All Participants', rows: participationSheetRows() }];
-        const used = new Set(['all participants']);
-        for (const event of db.prepare('SELECT * FROM events ORDER BY sort_order ASC, id ASC').all()) {
-          let base = String(event.title || `Event ${event.id}`).replace(/[\\/?*[\]:]/g, ' ').slice(0, 28).trim() || `Event ${event.id}`;
-          let name = base;
-          let n = 2;
-          while (used.has(name.toLowerCase())) { name = `${base} ${n}`; n += 1; }
-          used.add(name.toLowerCase());
-          sheets.push({ name, rows: eventSheet(event) });
-        }
-        return sendXlsx(res, `Daksham-Event-Participation-${stamp}.xlsx`, sheets);
-      }
-      const eventExport = pathname.match(/^\/api\/admin\/export\/events\/(\d+)\/participants\.(csv|xlsx)$/);
-      if (eventExport) {
-        const event = db.prepare('SELECT * FROM events WHERE id = ?').get(Number(eventExport[1]));
-        if (!event) throw new HttpError(404, 'Event not found.');
-        const safe = safeFilename(event.slug || event.title);
-        if (eventExport[2] === 'csv') return sendCsv(res, `${safe}-participants-${stamp}.csv`, eventSheet(event));
-        return sendXlsx(res, `${safe}-participants-${stamp}.xlsx`, [{ name: 'Participants', rows: eventSheet(event) }]);
+      if (pathname === '/api/admin/export/registrations.xlsx' || pathname === '/api/admin/export/students.xlsx') {
+        const rows = await adminStudents();
+        /* One tab for this university, one for everybody else. */
+        return sendXlsx(res, `Daksham-Registrations-${stamp}.xlsx`, [
+          { name: 'GEU Students', rows: studentSheetRows(rows.filter(r => r.university_type === 'geu')) },
+          { name: 'Other University Students', rows: studentSheetRows(rows.filter(r => r.university_type !== 'geu')) }
+        ]);
       }
       if (pathname === '/api/admin/export/stalls.csv') {
-        return sendCsv(res, `Daksham-Stalls-${stamp}.csv`, stallSheetRows());
+        return sendCsv(res, `Daksham-Stalls-${stamp}.csv`, await stallSheetRows());
       }
       if (pathname === '/api/admin/export/stalls.xlsx') {
-        return sendXlsx(res, `Daksham-Stalls-${stamp}.xlsx`, [{ name: 'Stalls', rows: stallSheetRows() }]);
+        return sendXlsx(res, `Daksham-Stalls-${stamp}.xlsx`, [{ name: 'Stalls', rows: await stallSheetRows() }]);
       }
       if (pathname === '/api/admin/export/stall-registrations.csv') {
-        return sendCsv(res, `Daksham-Stall-Registrations-${stamp}.csv`, stallRegistrationSheetRows());
+        return sendCsv(res, `Daksham-Stall-Registrations-${stamp}.csv`, await stallRegistrationSheetRows());
       }
       if (pathname === '/api/admin/export/stall-registrations.xlsx') {
-        return sendXlsx(res, `Daksham-Stall-Registrations-${stamp}.xlsx`, [{ name: 'Stall Registrations', rows: stallRegistrationSheetRows() }]);
-      }
-      if (pathname === '/api/admin/export/all.xlsx') {
-        return sendXlsx(res, `Daksham-Master-Report-${stamp}.xlsx`, allWorkbook());
+        return sendXlsx(res, `Daksham-Stall-Registrations-${stamp}.xlsx`, [{ name: 'Stall Registrations', rows: await stallRegistrationSheetRows() }]);
       }
     }
 
@@ -1590,12 +1805,13 @@ server.requestTimeout = 60 * 1000;
 server.headersTimeout = 30 * 1000;
 
 if (require.main === module) {
-  server.listen(PORT, () => {
+  server.listen(PORT, async () => {
     console.log('=======================================================');
     console.log(`Daksham API       : http://localhost:${PORT}`);
     console.log(`Admin panel       : http://localhost:${PORT}/admin`);
     console.log(`Public site       : ${PUBLIC_SITE_URL}`);
-    if (usingDefaultPassword()) {
+    try { await dbReady; } catch { /* already logged */ }
+    if (await usingDefaultPassword().catch(() => false)) {
       console.log(`WARNING           : admin still uses the default password "${DEFAULT_ADMIN_PASSWORD}". Change it in Fest Settings.`);
     }
     console.log('=======================================================');

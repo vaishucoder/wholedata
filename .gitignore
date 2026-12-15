@@ -4,6 +4,9 @@
 *.db-wal
 *.legacy-backup.db
 backend/public/uploads/
+
+# Students’ ID card photos: personal documents, never committed
+backend/private/
 /data/
 /backend/data/
 
@@ -17,3 +20,7 @@ node_modules/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Credential files (Atlas onboarding downloads, etc.)
+*.env
+!.env.example

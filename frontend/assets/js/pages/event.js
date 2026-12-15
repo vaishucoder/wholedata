@@ -46,9 +46,10 @@
         ${j.weight ? `<b>${esc(j.weight)}%</b><i style="--w:${Math.min(100, Number(j.weight) || 0) * 4}%" aria-hidden="true"></i>` : ''}</li>`).join('')}</ul></div>` : '';
     const skills = e.skills.length ? `<div class="block"><h2>Skills you’ll use</h2><ul class="skills">${e.skills.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
 
-    const feeNote = s.registration_fee
-      ? `Entry fee ${esc(s.registration_fee)} covers ${esc(s.min_events)}–${esc(s.max_events)} events. Register on this website and pick ${esc(e.title)} as one of them.`
-      : `One entry fee covers ${esc(s.min_events)}–${esc(s.max_events)} events. Register on this website and pick ${esc(e.title)} as one of them.`;
+    const sym = s.currency_symbol || '₹';
+    const feeNote = s.fee_internal && s.fee_external
+      ? `One fest fee covers every event, this one included: ${esc(sym)}${esc(s.fee_internal)} for students of this university, ${esc(sym)}${esc(s.fee_external)} for other colleges.`
+      : 'One fest fee covers every event, this one included.';
     const cta = reg.k.startsWith('open')
       ? `<a class="btn block" href="${esc(F.safeUrl(e.registration_url) || `register.html?event=${encodeURIComponent(e.id)}`)}">Register for the fest</a><p class="pass-note">${feeNote}</p>`
       : `<span class="btn block" aria-disabled="true">${reg.k === 'soon' ? 'Opens soon' : 'Registration closed'}</span><p class="pass-note">${reg.k === 'soon' ? 'Registration has not opened yet. Check the Updates page.' : 'Contact a coordinator if you have a question.'}</p>`;
@@ -83,7 +84,7 @@
               ${e.timed ? `<dt>Time</dt><dd>${esc(when)}</dd>` : ''}
               ${e.duration ? `<dt>Duration</dt><dd>${esc(e.duration)}</dd>` : ''}
               <dt>Venue</dt><dd>${esc(e.venue || TBA)}</dd>
-              ${s.registration_fee ? `<dt>Fest pass</dt><dd>${esc(s.registration_fee)} · ${esc(s.min_events)}–${esc(s.max_events)} events</dd>` : ''}
+              ${s.fee_internal && s.fee_external ? `<dt>Fest fee</dt><dd>${esc(sym)}${esc(s.fee_internal)} / ${esc(sym)}${esc(s.fee_external)} · all events</dd>` : ''}
               ${e.team_size ? `<dt>Team</dt><dd>${esc(e.team_size)}</dd>` : ''}
               ${e.entry_fee ? `<dt>Fee</dt><dd>${esc(e.entry_fee)}</dd>` : ''}
               ${e.prize ? `<dt>Prize</dt><dd>${esc(e.prize)}</dd>` : ''}

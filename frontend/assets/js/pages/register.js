@@ -1,361 +1,411 @@
-/* REGISTRATION: students register directly on the fest website.
-   They fill in their details, pick 3–5 events and get a pass ID at once.
-   The entry fee is confirmed by the organisers in the admin panel. */
+/* Fest registration: one fee covers every event.
+
+   The student fills in their details, uploads a photo of their college ID
+   card, pays the fee by UPI and enters the UTR. The organisers check the
+   payment in the admin panel and only then is a ticket ID issued. */
 (function () {
   'use strict';
-  const F = window.Fest;
-  const { esc, $ } = F;
-  const API = String((window.FEST_CONFIG || {}).apiBase || '').replace(/\/$/, '');
-  const STORE_KEY = 'daksham-pass';
-  const state = { cfg: null, min: 3, max: 5, open: true, events: [], busy: false };
 
-  const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value ?? ''; };
-  const show = (el, on = true) => { if (el) el.style.display = on ? 'block' : 'none'; };
-  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  /* Same origin by default; serve.js and Vercel proxy /api to the backend. */
+  var API = String((window.FEST_CONFIG || {}).apiBase || '').replace(/\/$/, '');
+  var started = false;
 
-  async function json(url, options = {}) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 45000);
-    let res;
-    try {
-      res = await fetch(API + url, { ...options, signal: ctrl.signal });
-    } catch (err) {
-      throw new Error(err.name === 'AbortError'
-        ? 'The server took too long to answer. It may be waking up — try again in a moment.'
-        : 'Could not reach the fest server. Check your connection and try again.');
-    } finally { clearTimeout(timer); }
-    let data = {};
-    try { data = await res.json(); } catch (err) { /* empty body */ }
-    if (!res.ok) throw new Error(data.error || data.message || `Request failed (HTTP ${res.status})`);
-    return data;
-  }
-
-  /* Indian mobile numbers: +91 / 0 prefixes, spaces and dashes are fine. */
-  function cleanPhone(value) {
-    let d = String(value || '').replace(/\D+/g, '');
-    if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
-    if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
-    return /^[6-9]\d{9}$/.test(d) ? d : '';
-  }
-
-  function brand(s) {
-    const name = [s.short_name, s.edition].filter(Boolean).join(' ') || 'the fest';
-    setText('regFestName', name);
-    setText('sideFestName', name);
-    document.title = `Register · ${name}`;
-  }
-
-  /* ---------- config ---------- */
-  function applyConfig(cfg) {
-    state.cfg = cfg;
-    state.min = Math.max(1, Number(cfg.min_events) || 1);
-    state.max = Math.max(state.min, Number(cfg.max_events) || state.min);
-    state.open = cfg.registration_open !== false;
-
-    brand(cfg);
-    const fee = cfg.registration_fee || 'As notified';
-    setText('regFeeAmt', fee);
-    setText('sideFee', fee);
-    setText('regRange', `${state.min}–${state.max}`);
-    setText('sideRange', `${state.min}–${state.max}`);
-    if (cfg.instructions) setText('stepCopy', cfg.instructions);
-    if (cfg.registration_fee) {
-      setText('feeHelp', `The entry fee is ${cfg.registration_fee}. Pay it at the registration desk; the organisers then mark your pass as paid.`);
-    }
-    if (cfg.college_name) {
-      setText('fTypeInternal', `At ${cfg.college_name}`);
-      syncCollege();
-    }
-    const contact = [cfg.contact_email, cfg.contact_phone].filter(Boolean);
-    if (contact.length) {
-      $('#helpContact').innerHTML = [
-        cfg.contact_email ? `Email <a href="mailto:${esc(cfg.contact_email)}">${esc(cfg.contact_email)}</a>` : '',
-        cfg.contact_phone ? `call <a href="tel:${esc(cfg.contact_phone.replace(/\s+/g, ''))}">${esc(cfg.contact_phone)}</a>` : ''
-      ].filter(Boolean).join(' or ') + ', or speak to a coordinator on campus.';
-    }
-
-    if (!state.open) {
-      show($('#closedNote'));
-      setText('sideStatus', 'Registration closed');
-      $('#submitBtn').disabled = true;
-      $('#submitBtn').textContent = 'Registration closed';
-      document.querySelectorAll('#regForm input, #regForm select').forEach(el => { el.disabled = true; });
-    }
-    populateEvents(cfg.available_events || []);
-  }
-
-  /* Students of the host university don't need to type its name. */
-  function syncCollege() {
-    const input = $('#fCollege');
-    const home = state.cfg && state.cfg.college_name;
-    if ($('#fType').value === 'internal' && home) {
-      input.value = home;
-      input.readOnly = true;
-    } else {
-      if (input.readOnly) input.value = '';
-      input.readOnly = false;
-    }
-  }
-
-  /* ---------- events ---------- */
-  function populateEvents(events) {
-    state.events = events;
-    const list = $('#evList');
-    if (!events.length) {
-      list.innerHTML = '<p style="padding:18px;color:var(--soft);font-size:13px">No events are published yet. Check back soon.</p>';
-      $('#submitBtn').disabled = true;
-      return;
-    }
-    const groups = new Map();
-    for (const e of events) {
-      const key = e.category || 'Other';
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(e);
-    }
-    list.innerHTML = [...groups.entries()].map(([cat, rows]) => `
-      <div class="ev-group">${esc(cat)}</div>
-      ${rows.map(e => {
-        const closed = e.registration_open === false;
-        const when = closed ? 'Registration closed for this event' : (e.venue || e.when_note || (e.starts_at ? F.fmt.full(e.starts_at) : 'Schedule to be announced'));
-        return `<label class="ev-item${closed ? ' off' : ''}">
-          <input type="checkbox" name="events" value="${esc(e.id)}" data-event-id="${esc(e.id)}"${state.open && !closed ? '' : ' disabled'}>
-          <span class="ev-item-main">
-            <span class="ev-item-name">${esc(e.title)}</span>
-            <span class="ev-item-meta">${esc(when)}</span>
-          </span>
-          ${e.team_size ? `<span class="ev-item-badge">${esc(e.team_size)}</span>` : ''}
-        </label>`;
-      }).join('')}`).join('');
-
-    const wanted = new URLSearchParams(location.search).get('event');
-    if (wanted) {
-      const box = list.querySelector(`input[data-event-id="${CSS.escape(wanted)}"]:not(:disabled)`);
-      if (box) box.checked = true;
-    }
-    updateCount();
-  }
-
-  function selectedIds() {
-    return [...document.querySelectorAll('#evList input:checked')].map(box => parseInt(box.value, 10)).filter(Boolean);
-  }
-
-  function updateCount() {
-    const count = selectedIds().length;
-    setText('evCount', `${count} / ${state.max}`);
-    setText('evState', `${count} selected`);
-    setText('sideSelected', count);
-    $('#evCount').style.color = count >= state.min && count <= state.max ? 'var(--ok)' : 'var(--pink)';
-    if (!state.open) return;
-    const hint = $('#evHint');
-    if (count < state.min) {
-      const need = state.min - count;
-      hint.textContent = count
-        ? `Choose ${need} more event${need === 1 ? '' : 's'}. The pass covers ${state.min} to ${state.max}.`
-        : `Select between ${state.min} and ${state.max} events. One entry fee covers all of them.`;
-    } else if (count < state.max) {
-      const left = state.max - count;
-      hint.textContent = `Looks good. You can add ${left} more event${left === 1 ? '' : 's'}.`;
-    } else {
-      hint.textContent = 'You have picked the maximum number of events.';
-    }
-    /* Grey out the rest once the maximum is reached. */
-    document.querySelectorAll('#evList input').forEach(box => {
-      const closed = box.closest('.ev-item').classList.contains('off');
-      if (!closed) box.disabled = !box.checked && count >= state.max;
+  /* Free hosting sleeps when idle and can take a while to wake up. */
+  function apiFetch(path, options) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 45000);
+    var opts = options || {};
+    opts.signal = ctrl.signal;
+    return fetch(API + path, opts).then(function (res) {
+      clearTimeout(timer);
+      return res;
+    }, function (err) {
+      clearTimeout(timer);
+      throw err;
     });
   }
 
-  /* ---------- validation ---------- */
-  function setError(name, message) {
-    const err = document.getElementById(`err-${name}`);
-    const input = $('#regForm').elements.namedItem(name);
-    if (err) err.textContent = message || '';
-    if (input && input.setAttribute) input.setAttribute('aria-invalid', message ? 'true' : 'false');
+  var state = {
+    config: null,
+    idCard: '',      // the ID card photo as a data URL
+    sending: false
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
 
-  function validate(body) {
-    const errors = {};
-    if (body.full_name.length < 2) errors.full_name = 'Enter your full name.';
-    if (!EMAIL_RE.test(body.email)) errors.email = 'Enter a valid email address.';
-    if (!cleanPhone(body.phone)) errors.phone = 'Enter a valid 10-digit mobile number.';
-    if (!body.university_name) errors.university_name = 'Enter your college or university.';
-    if (!body.course) errors.course = 'Enter your course.';
-    if (!body.year_of_study) errors.year_of_study = 'Choose your year of study.';
-    if (!body.consent) errors.consent = 'Please confirm to continue.';
-    ['full_name', 'email', 'phone', 'university_name', 'course', 'year_of_study', 'consent'].forEach(k => setError(k, errors[k]));
-    const n = body.selected_event_ids.length;
-    if (n < state.min || n > state.max) errors.events = `Choose between ${state.min} and ${state.max} events.`;
-    return errors;
+  function money(amount) {
+    var symbol = (state.config && state.config.currency_symbol) || '₹';
+    return symbol + Number(amount || 0);
+  }
+
+  function setError(id, message) {
+    var box = $(id);
+    if (box) box.textContent = message || '';
+  }
+
+  function clearErrors() {
+    ['eName', 'eEmail', 'ePhone', 'eCollege', 'eEnrol', 'eIdCard', 'eUtr', 'eConsent'].forEach(function (id) {
+      setError(id, '');
+    });
+    var box = $('formError');
+    if (box) { box.style.display = 'none'; box.textContent = ''; }
   }
 
   function showFormError(message) {
-    const box = $('#formError');
+    var box = $('formError');
+    if (!box) return;
     box.textContent = message;
-    show(box, !!message);
+    box.style.display = 'block';
+    box.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
-  function readForm() {
-    const v = id => $(id).value.trim();
-    return {
-      full_name: v('#fName').replace(/\s+/g, ' '),
-      email: v('#fEmail').toLowerCase(),
-      phone: v('#fPhone'),
-      gender: $('#fGender').value,
-      city: v('#fCity'),
-      university_type: $('#fType').value,
-      university_name: v('#fCollege'),
-      course: v('#fCourse'),
-      year_of_study: $('#fYear').value,
-      roll_number: v('#fRoll'),
-      consent: $('#fConsent').checked,
-      website: $('#fWebsite').value,
-      selected_event_ids: selectedIds()
+  /* ---------- the chosen student type ---------- */
+  function selectedType() {
+    var checked = document.querySelector('input[name="university_type"]:checked');
+    return checked && checked.value === 'other' ? 'other' : 'geu';
+  }
+
+  function currentFee() {
+    if (!state.config) return 0;
+    return selectedType() === 'geu' ? state.config.fee_internal : state.config.fee_external;
+  }
+
+  /* Keeps the college field, the fee and the highlighted card in step with
+     the chosen student type. */
+  function syncType() {
+    var type = selectedType();
+    var college = $('fCollege');
+    var home = (state.config && state.config.college_name) || '';
+
+    if (type === 'geu') {
+      college.value = home;
+      college.readOnly = true;
+      college.placeholder = home;
+      $('enrolWrap').style.display = '';
+    } else {
+      if (college.readOnly) college.value = '';
+      college.readOnly = false;
+      college.placeholder = 'Full name of your college';
+      /* The enrolment number is this university's own identifier. */
+      $('enrolWrap').style.display = 'none';
+      $('fEnrol').value = '';
+    }
+
+    $('cardGeu').classList.toggle('on', type === 'geu');
+    $('cardOther').classList.toggle('on', type === 'other');
+
+    $('payAmount').textContent = money(currentFee());
+    $('payAmountNote').textContent = type === 'geu'
+      ? 'Amount for students of this university'
+      : 'Amount for students of other colleges';
+  }
+
+  /* ---------- the ID card photo ---------- */
+  function handleFile(file) {
+    setError('eIdCard', '');
+    state.idCard = '';
+    $('filePreview').style.display = 'none';
+    if (!file) { $('fileLabel').textContent = 'Tap to choose a photo · JPG, PNG or WebP, up to 3 MB'; return; }
+
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      setError('eIdCard', 'Choose a JPG, PNG or WebP image.');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setError('eIdCard', 'That photo is larger than 3 MB. Take a smaller one or reduce its quality.');
+      return;
+    }
+
+    var reader = new FileReader();
+    reader.onload = function () {
+      state.idCard = String(reader.result || '');
+      $('fileLabel').textContent = file.name + ' · tap to change';
+      var preview = $('filePreview');
+      preview.src = state.idCard;
+      preview.style.display = 'block';
     };
+    reader.onerror = function () { setError('eIdCard', 'Could not read that file. Try another photo.'); };
+    reader.readAsDataURL(file);
   }
 
-  /* ---------- submit ---------- */
-  async function submit() {
-    if (state.busy || !state.open) return;
-    showFormError('');
-    const body = readForm();
-    const errors = validate(body);
-    const first = Object.keys(errors)[0];
-    if (first) {
-      showFormError(errors.events && Object.keys(errors).length === 1 ? errors.events : 'Please fix the highlighted fields.' + (errors.events ? ' ' + errors.events : ''));
-      const target = first === 'events' ? $('#evList') : $('#regForm').elements.namedItem(first);
-      if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (target.focus) target.focus({ preventScroll: true }); }
+  /* ---------- validation, matching the server's rules ---------- */
+  function cleanPhone(value) {
+    var digits = String(value || '').replace(/\D+/g, '');
+    if (digits.length === 12 && digits.indexOf('91') === 0) digits = digits.slice(2);
+    if (digits.length === 11 && digits.charAt(0) === '0') digits = digits.slice(1);
+    return /^[6-9]\d{9}$/.test(digits) ? digits : '';
+  }
+
+  function validate() {
+    clearErrors();
+    var ok = true;
+    var name = $('fName').value.trim().replace(/\s+/g, ' ');
+    var email = $('fEmail').value.trim().toLowerCase();
+    var phone = cleanPhone($('fPhone').value);
+    var college = $('fCollege').value.trim();
+    var utr = $('fUtr').value.trim().toUpperCase().replace(/[\s-]+/g, '');
+
+    if (name.length < 2) { setError('eName', 'Enter your full name.'); ok = false; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setError('eEmail', 'Enter a valid email address.'); ok = false; }
+    if (!phone) { setError('ePhone', 'Enter a valid 10-digit mobile number.'); ok = false; }
+    if (!college) { setError('eCollege', 'Enter your college or university name.'); ok = false; }
+    if (!state.idCard) { setError('eIdCard', 'Upload a photo of your college ID card.'); ok = false; }
+    if (!/^[A-Z0-9]{6,30}$/.test(utr)) { setError('eUtr', 'Enter the UTR / transaction ID from your payment app.'); ok = false; }
+    if (!$('fConsent').checked) { setError('eConsent', 'Please accept the fest rules to continue.'); ok = false; }
+
+    return ok ? {
+      full_name: name,
+      email: email,
+      phone: phone,
+      university_type: selectedType(),
+      university_name: college,
+      enrollment_number: $('fEnrol').value.trim(),
+      id_card: state.idCard,
+      utr: utr,
+      consent: true,
+      website: $('fWebsite').value
+    } : null;
+  }
+
+  /* ---------- submitting ---------- */
+  function submit(event) {
+    event.preventDefault();
+    if (state.sending) return;
+
+    var payload = validate();
+    if (!payload) {
+      var firstError = document.querySelector('.field-err:not(:empty)');
+      if (firstError) firstError.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
 
-    const btn = $('#submitBtn');
-    state.busy = true;
-    btn.disabled = true;
-    btn.textContent = 'Creating your pass…';
+    state.sending = true;
+    var button = $('submitBtn');
+    button.disabled = true;
+    button.textContent = 'Submitting…';
+
+    apiFetch('/api/registration/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (res) {
+      return res.json().then(function (data) { return { status: res.status, data: data }; });
+    }).then(function (result) {
+      if (result.status >= 400) throw new Error((result.data && result.data.error) || 'Could not submit the form.');
+      showSuccess(result.data.student, payload);
+    }).catch(function (err) {
+      showFormError(err.message || 'Could not reach the server. Check your connection and try again.');
+    }).then(function () {
+      state.sending = false;
+      button.disabled = false;
+      button.textContent = 'Submit registration';
+    });
+  }
+
+  function showSuccess(student, payload) {
+    var box = $('successBox');
+    $('successName').textContent = student.full_name;
+    $('successCollege').textContent = student.university_name + ' · ' + money(student.amount) + ' paid';
+    $('successUtr').textContent = 'UTR ' + student.utr;
+    box.style.display = 'block';
+    $('regForm').style.display = 'none';
+    box.focus();
+    box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+
+    /* Remember who this is, so "check my registration" is pre-filled. */
     try {
-      const data = await json('/api/registration/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const student = data.student || {};
-      try { localStorage.setItem(STORE_KEY, JSON.stringify({ pass_id: student.student_id, email: body.email })); } catch (e) { /* storage blocked */ }
-      renderSuccess(student, data.message);
-    } catch (err) {
-      showFormError(err.message);
-      $('#formError').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } finally {
-      state.busy = false;
-      btn.disabled = !state.open;
-      btn.textContent = state.open ? 'Register now' : 'Registration closed';
+      localStorage.setItem('daksham-reg', JSON.stringify({ phone: payload.phone, email: payload.email }));
+    } catch (err) { /* private browsing: not important */ }
+    $('statusPhone').value = payload.phone;
+    $('statusEmail').value = payload.email;
+  }
+
+  /* ---------- checking a registration ---------- */
+  function checkStatus() {
+    var result = $('statusResult');
+    var phone = cleanPhone($('statusPhone').value);
+    var email = $('statusEmail').value.trim().toLowerCase();
+    $('ticketBox').style.display = 'none';
+    result.style.display = 'block';
+
+    if (!phone || !email) {
+      result.innerHTML = '<span class="err">Enter the mobile number and email you registered with.</span>';
+      return;
     }
+
+    result.textContent = 'Checking…';
+    apiFetch('/api/registration/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: phone, email: email })
+    }).then(function (res) {
+      return res.json().then(function (data) { return { status: res.status, data: data }; });
+    }).then(function (res) {
+      if (res.status >= 400) throw new Error((res.data && res.data.error) || 'No registration matches those details.');
+      renderStatus(res.data.student);
+    }).catch(function (err) {
+      result.innerHTML = '<span class="err">' + esc(err.message) + '</span>';
+    });
   }
 
-  function paymentText(status) {
-    if (status === 'verified') return 'Paid';
-    if (status === 'rejected') return 'Payment not accepted — contact the organisers';
-    return 'Fee due at the desk';
-  }
-
-  function renderSuccess(student, message) {
-    const box = $('#successBox');
-    setText('passId', student.student_id || '—');
-    setText('successName', student.full_name || '');
-    setText('successCollege', [student.university_name, student.course, student.year_of_study].filter(Boolean).join(' · '));
-    setText('successText', message || 'Save your pass ID and show it at the entry desk.');
-    setText('sideStatus', 'Registered');
-    $('#successEvents').innerHTML = (student.enrolled_events || []).map(e => `<li>${esc(e.title || '')}</li>`).join('');
-    $('#regForm').style.display = 'none';
-    show(box);
-    box.focus({ preventScroll: true });
-    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    $('#statusPass').value = student.student_id || '';
-    $('#statusEmail').value = student.email || '';
-  }
-
-  /* ---------- pass lookup ---------- */
   function renderStatus(student) {
-    const box = $('#statusResult');
-    show(box);
-    const events = student.enrolled_events || [];
-    box.innerHTML = `
-      <b>${esc(student.full_name || 'Student')} · ${esc(student.student_id || '')}</b>
-      <span>${esc([student.university_name, student.course, student.year_of_study].filter(Boolean).join(' · '))}</span>
-      <div style="margin-top:8px">Entry fee: <strong>${esc(paymentText(student.payment_status))}</strong></div>
-      <div style="margin-top:4px">Events: ${events.length ? events.map(e => esc(e.title || '')).join(', ') : 'None selected'}</div>`;
-  }
+    var result = $('statusResult');
+    var lines = [
+      '<b>' + esc(student.full_name) + '</b>',
+      esc(student.university_name) + ' · ' + money(student.amount)
+    ];
 
-  async function checkStatus() {
-    const box = $('#statusResult');
-    show(box);
-    const passId = $('#statusPass').value.trim().toUpperCase();
-    const email = $('#statusEmail').value.trim().toLowerCase();
-    if (!passId || !EMAIL_RE.test(email)) {
-      box.innerHTML = '<span class="err">Enter your pass ID and the email you registered with.</span>';
+    if (student.status === 'approved') {
+      lines.push('<span class="badge ok" style="display:inline-block;margin-top:8px">Approved</span>');
+      if (student.checked_in_at) lines.push('<p style="margin:8px 0 0;font-size:13px">Checked in at the venue.</p>');
+      result.innerHTML = lines.join('<br>');
+      showTicket(student);
       return;
     }
-    box.innerHTML = '<span>Checking…</span>';
-    try {
-      const data = await json('/api/registration/status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pass_id: passId, email })
-      });
-      renderStatus(data.student);
-    } catch (err) {
-      box.innerHTML = `<span class="err">${esc(err.message)}</span>`;
+
+    if (student.status === 'rejected') {
+      lines.push('<span class="badge no" style="display:inline-block;margin-top:8px">Rejected</span>');
+      lines.push('<p style="margin:8px 0 0;font-size:13px">' +
+        (student.reject_reason
+          ? 'Reason: ' + esc(student.reject_reason)
+          : 'Contact the organisers to sort this out.') + '</p>');
+      result.innerHTML = lines.join('<br>');
+      return;
+    }
+
+    lines.push('<span class="badge wait" style="display:inline-block;margin-top:8px">Pending</span>');
+    lines.push('<p style="margin:8px 0 0;font-size:13px">Your payment is being checked. Your ticket appears here once it is approved.</p>');
+    result.innerHTML = lines.join('<br>');
+  }
+
+  function showTicket(student) {
+    var box = $('ticketBox');
+    $('ticketId').textContent = student.ticket_id;
+    $('ticketName').textContent = student.full_name;
+    $('ticketCollege').textContent = student.university_name;
+    $('ticketType').textContent = student.university_type === 'geu' ? 'This university' : 'Visiting student';
+    box.style.display = '';
+
+    /* The QR holds the ticket ID, which is what the gate scans. */
+    if (window.QR) {
+      try {
+        window.QR.draw($('ticketQr'), student.ticket_id, { size: 352, quiet: 4 });
+      } catch (err) {
+        /* Without the QR the ticket ID in large type still works. */
+        $('ticketQr').style.display = 'none';
+      }
     }
   }
 
-  /* ---------- wiring ---------- */
-  function wire() {
-    $('#regForm').addEventListener('submit', e => { e.preventDefault(); submit(); });
-    $('#regForm').addEventListener('input', e => {
-      if (e.target.name && e.target.getAttribute('aria-invalid') === 'true') setError(e.target.name, '');
-    });
-    $('#fType').addEventListener('change', syncCollege);
-    $('#evList').addEventListener('change', e => {
-      if (!e.target.closest('input[type="checkbox"]')) return;
-      showFormError('');
-      updateCount();
-    });
-    $('#statusForm').addEventListener('submit', e => { e.preventDefault(); checkStatus(); });
-    $('#copyPassBtn').addEventListener('click', async () => {
-      const id = $('#passId').textContent;
-      try { await navigator.clipboard.writeText(id); setText('copyPassBtn', 'Copied'); }
-      catch (e) { setText('copyPassBtn', id); }
-      setTimeout(() => setText('copyPassBtn', 'Copy pass ID'), 2000);
-    });
-    $('#printPassBtn').addEventListener('click', () => window.print());
-
-    /* Prefill the lookup from the URL (?pass=) or this device's last registration. */
-    const params = new URLSearchParams(location.search);
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { saved = null; }
-    const pass = params.get('pass') || (saved && saved.pass_id);
-    if (pass) $('#statusPass').value = pass;
-    if (saved && saved.email && (!params.get('pass') || params.get('pass') === saved.pass_id)) $('#statusEmail').value = saved.email;
-    if (saved && saved.pass_id) setText('sideStatus', `Registered (${saved.pass_id})`);
-  }
-
-  async function init() {
-    wire();
+  function downloadTicket(student) {
+    var canvas = $('ticketQr');
     try {
-      applyConfig(await json('/api/registration/config'));
+      var link = document.createElement('a');
+      link.download = ($('ticketId').textContent || 'daksham-ticket') + '.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
     } catch (err) {
-      $('#evList').innerHTML = '<p style="padding:18px;color:var(--pink);font-size:13px">Could not load the event list. Reload the page in a moment.</p>';
-      $('#submitBtn').disabled = true;
-      setText('sideStatus', 'Server offline');
-      showFormError(err.message);
+      window.print();
     }
   }
 
-  /* The form only needs /api/registration/config, so it works even if the
-     shared site data fails to load. */
-  let started = false;
-  F.boot('register', async (b) => {
-    if (b) brand(b.settings || {});
+  /* ---------- page set-up ---------- */
+  function render(config) {
     if (started) return;
     started = true;
-    await init();
-  }, { staticMain: true });
-})();
+    state.config = config || {};
+
+    if (config) {
+      var festName = config.fest_name || 'Daksham';
+      $('regFestName').textContent = festName;
+      document.title = 'Register · ' + festName;
+      if (config.instructions) $('regIntro').textContent = config.instructions;
+
+      $('metaFeeInternal').textContent = money(config.fee_internal);
+      $('metaFeeExternal').textContent = money(config.fee_external);
+      $('sideFeeInternal').textContent = money(config.fee_internal);
+      $('sideFeeExternal').textContent = money(config.fee_external);
+      $('geuFeeText').textContent = money(config.fee_internal) + ' · students of this university';
+      $('otherFeeText').textContent = money(config.fee_external) + ' · any other college';
+      if (config.college_name) $('geuLabel').textContent = config.college_name;
+
+      /* UPI details, all set by the organisers in the admin panel. */
+      $('payUpiId').textContent = config.upi_id || 'Not set yet';
+      $('payPayee').textContent = config.upi_payee_name ? 'Paying to ' + config.upi_payee_name : '';
+      var qr = $('payQr');
+      if (config.upi_qr_url) {
+        qr.src = config.upi_qr_url;
+        qr.onerror = function () {
+          qr.style.display = 'none';
+          $('payQrMissing').style.display = 'grid';
+        };
+      } else {
+        qr.style.display = 'none';
+        $('payQrMissing').style.display = 'grid';
+      }
+
+      if (config.contact_email) {
+        $('helpEmail').href = 'mailto:' + config.contact_email;
+        $('helpEmail').textContent = config.contact_email;
+      } else {
+        $('helpEmail').style.display = 'none';
+      }
+
+      if (config.registration_open === false) {
+        $('closedNote').style.display = 'block';
+        $('regForm').style.display = 'none';
+      }
+    } else {
+      /* The config could not be loaded: the form still works, and the server
+         validates everything anyway. */
+      $('payUpiId').textContent = 'Reload the page to load payment details';
+    }
+
+    syncType();
+
+    /* events */
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="university_type"]'), function (input) {
+      input.addEventListener('change', syncType);
+    });
+    $('fIdCard').addEventListener('change', function (e) { handleFile(e.target.files && e.target.files[0]); });
+    $('regForm').addEventListener('submit', submit);
+    $('statusBtn').addEventListener('click', checkStatus);
+    $('printBtn').addEventListener('click', function () { window.print(); });
+    $('printTicket').addEventListener('click', function () { window.print(); });
+    $('downloadTicket').addEventListener('click', downloadTicket);
+    $('copyUpi').addEventListener('click', function () {
+      var id = $('payUpiId').textContent;
+      if (!id || !navigator.clipboard) return;
+      navigator.clipboard.writeText(id).then(function () {
+        var button = $('copyUpi');
+        button.textContent = 'Copied';
+        setTimeout(function () { button.textContent = 'Copy'; }, 1500);
+      }).catch(function () { /* clipboard refused: the ID is on screen anyway */ });
+    });
+
+    /* Pre-fill the status form for someone who registered on this device. */
+    try {
+      var saved = JSON.parse(localStorage.getItem('daksham-reg') || 'null');
+      if (saved && saved.phone) {
+        $('statusPhone').value = saved.phone;
+        $('statusEmail').value = saved.email || '';
+      }
+    } catch (err) { /* nothing saved */ }
+  }
+
+  function boot() {
+    apiFetch('/api/registration/config')
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(render)
+      .catch(function () { render(null); });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+}());

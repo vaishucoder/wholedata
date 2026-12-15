@@ -19,7 +19,7 @@ const settings = {
   entry_note: '',
   poster_stamp: 'Five challenges',
   prize_pool: '',
-  college_name: 'Your University',
+  college_name: 'Graphic Era University',
   org_name: 'Daksham Organising Committee',
   about_panels: [
     { label: 'Make it', glyph: '01', title: 'Create something real', text: 'Turn waste materials and old clothes into products people actually want, against the clock and with a surprise material thrown in.' },
@@ -29,22 +29,30 @@ const settings = {
   marquee: ['Trash to Cash', 'Cure or Myth', 'Style the Future', 'Markethon', 'Reel Rush', 'Three days', 'Five challenges'],
   faq: [
     { q: 'Who can take part?', a: 'The challenges are open to interested students from this university and other universities. Each event page lists whether you enter alone or as a team.' },
-    { q: 'How do I register?', a: 'Open the Register page on this website, fill in your details, choose 3 to 5 events and submit. You get your pass ID instantly. The organisers confirm the entry fee separately.' },
-    { q: 'How many events can I choose?', a: 'Between 3 and 5 events. The same entry fee covers every selected event; there is no per-event fee.' },
+    { q: 'How do I register?', a: 'Open the Register page on this website, fill in your details, upload your college ID card and pay the fest fee by UPI. Enter the UTR / transaction ID from your payment app. Once the organisers confirm the payment you get a ticket ID.' },
+    { q: 'How many events can I join?', a: 'As many as you like. The one fest fee covers every event; there is no per-event fee.' },
     { q: 'Do I enter alone or in a team?', a: 'It depends on the event. Cure or Myth is for teams of three. Style the Future and Reel Rush are individual. Trash to Cash and Markethon accept individuals or teams.' },
     { q: 'Can I use AI tools?', a: 'In Markethon you may use AI for research, brainstorming and data interpretation, but you must verify the information and justify your recommendations. In Cure or Myth, AI assists the evaluation of answers and judges verify the final scores.' },
     { q: 'Do I keep the money from Trash to Cash sales?', a: 'Yes. Participants retain the money earned through their sales.' }
   ],
   contact_email: 'daksham@yourcollege.edu',
   contact_phone: '',
-  contact_address: 'Main Campus, Your University',
+  contact_address: 'Graphic Era University, Dehradun, Uttarakhand',
   map_url: '',
   socials: [],
-  registration_fee: '₹250',
-  min_events_per_student: '3',
-  max_events_per_student: '5',
+  /* One fest fee covers every event. Students of this university pay less;
+     students from any other college pay the visitor rate. Both are editable
+     in Fest Settings, and the registration page always shows the live value. */
+  fee_internal: '50',
+  fee_external: '150',
+  currency_symbol: '₹',
+  upi_id: 'yourupi@bank',
+  upi_payee_name: 'Daksham Organising Committee',
+  /* Empty until the organisers upload their own QR in the admin panel:
+     a placeholder image here would send students' money nowhere. */
+  upi_qr_url: '',
   registration_open: '1',
-  registration_instructions: 'Fill in your details, choose 3 to 5 events and submit. Save the pass ID you receive and show it at the entry desk. The organisers will confirm your entry fee there.'
+  registration_instructions: 'Fill in your details, upload a photo of your college ID card, pay the fest fee by UPI and enter the UTR / transaction ID from your payment app. The organisers check the payment and then issue your ticket ID, which covers every event of the fest.'
 };
 
 const categories = [

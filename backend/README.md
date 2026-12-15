@@ -1,80 +1,150 @@
 # DAKSHAM fest backend
 
-The API, database and admin panel behind the DAKSHAM fest website. It runs on plain Node.js (22.5 or newer) and uses Node's built-in SQLite, so there is nothing to install.
+The API, database and admin panel behind the DAKSHAM fest website. It runs on
+plain Node.js (22.5 or newer) and stores everything in MongoDB Atlas.
 
-## Run it locally
+## Set it up
+
+1. Copy `.env.example` to `.env` and paste your MongoDB Atlas connection
+   string into `MONGODB_URI`. `.env` is never committed.
+2. Install the one dependency:
 
 ```bash
 cd backend
-npm start        # API and admin panel on http://localhost:5000
-npm test         # end-to-end API tests on a throwaway database
+npm install
 ```
 
-To run the public website as well, use `START.bat` in the project root. It starts the backend on port 5000 and the website on port 8000:
+3. Run it:
+
+```bash
+npm start        # API and admin panel on http://localhost:5000
+npm test         # end-to-end tests against a throwaway database
+```
+
+The first start creates the collections, the indexes and the five seeded
+events on its own.
+
+To run the public website as well, use `START.bat` in the project root:
 
 - Public website: http://localhost:8000/
 - Registration page: http://localhost:8000/register.html
 - Admin panel: http://localhost:8000/admin
 
-## Student registration
+## How registration works
 
-Students register on the website's own registration page (`register.html`). There is no Google Form.
+One fee covers the whole fest. A student registers once and can then join as
+many events as they like.
 
-1. The student fills in their name, email, mobile number, gender (optional), city (optional), college, course, year of study and roll number (optional).
-2. They choose between 3 and 5 events. Admins can change this range in Fest Settings.
-3. They get a pass ID such as `DAKSHAM-0007` straight away. Its payment status starts as **pending**.
-4. They pay the entry fee at the registration desk. An admin then marks the pass **verified** in Admin → Registrations.
+1. The student fills in their name, email, mobile number and college, and
+   uploads a photo of their college ID card.
+2. The fee depends on the college: students of your own university pay the
+   lower rate, students from anywhere else pay the visitor rate. Both are set
+   in **Fest Settings**.
+3. They pay by UPI — scanning the QR code you upload, or using the UPI ID
+   shown as text — and enter the UTR / transaction ID from their payment app.
+4. The registration arrives as **pending**.
+5. An admin opens **Registrations**, views the ID card, checks the payment
+   against the UTR, and either **approves** or **rejects** with a reason.
+6. Approving issues a random ticket ID such as `GEU-7K3QX9` (`EXT-…` for
+   visiting students). The student sees it, with a QR code, under **Check my
+   registration** on the registration page.
+7. At the gate, **Check-in** looks a ticket up and admits the student once.
 
 Safeguards:
 
-- Each email address and each mobile number can register only once.
-- To look up a pass, a student needs both the pass ID and the email they registered with. A pass ID alone is not enough.
-- A hidden field catches bots, and each IP address is limited to 60 sign-ups every 15 minutes. The limit is high because students on campus Wi-Fi share one IP.
-- Admins can turn registration off at any time in Fest Settings.
+- Each email address, mobile number and UTR can be used only once, enforced
+  by unique indexes in the database, so two simultaneous requests cannot slip
+  through.
+- A ticket ID is random, not sequential, so one ticket tells you nothing about
+  any other.
+- A ticket is only ever created by the approval step, and approving twice
+  returns the same ticket.
+- To see their own registration a student must give both the mobile number
+  **and** the email they registered with.
+- ID card photos are stored outside the public folder and served only to a
+  logged-in admin, with `Cache-Control: no-store`.
+- A hidden field catches bots, and each IP is limited to 300 sign-ups every
+  15 minutes (campus Wi-Fi shares one IP).
+
+## Setting up payment
+
+In **Fest Settings → Registration & payment**:
+
+| Setting | What it does |
+| --- | --- |
+| Fee · this university | What your own students pay |
+| Fee · other colleges | What visiting students pay |
+| Currency symbol | Shown next to every amount |
+| UPI ID | Shown as text so a student can pay without scanning |
+| UPI payee name | Shown under the UPI ID |
+| UPI QR image | The QR students scan |
+
+To set the QR code: open **Media**, upload the QR image your bank or payment
+app gives you, copy its URL, then paste it into **UPI QR image**. Until you
+do, the registration page tells students the QR is not set up and shows the
+UPI ID instead. There is deliberately no placeholder QR, because a wrong one
+would send students' money to the wrong account.
 
 ## Admin panel
 
-Open `/admin`. On first start the account is `admin` / `admin123`, unless you set the `ADMIN_PASSWORD` environment variable before the first run.
+Open `/admin`. On first start the account is `admin` / `admin123`, unless you
+set `ADMIN_PASSWORD` before the first run.
 
-**Change the password right away.** Until you do, the panel shows a warning. Other security rules:
+**Change the password right away.** Until you do, the panel shows a warning.
 
 - New passwords must be at least 8 characters.
 - Changing the password signs out every other device.
 - A login lasts 7 days.
-- After 10 wrong passwords in 15 minutes, that IP address is blocked from logging in for the rest of the 15 minutes.
+- After 10 wrong passwords in 15 minutes, that IP cannot try again until the
+  15 minutes are up.
 
-From the panel you can manage events, stalls, announcements, the schedule, sponsors, the team, images and fest settings. You can also verify student payments and download Excel or CSV exports: all students, one roster per event, stalls and the full master workbook.
+## Exports
+
+**Registrations** exports an Excel workbook with two tabs, *GEU Students* and
+*Other University Students*, plus a CSV of the same data. Per-event rosters
+are not built yet: they are waiting on the final event list.
 
 ## Environment variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `MONGODB_URI` | — | **Required.** Atlas connection string |
+| `MONGODB_DB` | `daksham` | Database inside the cluster |
 | `PORT` | `5000` | Port the server listens on |
-| `DATA_DIR` | not set | Folder for the database **and** uploaded images. Point it at a persistent disk in production. |
-| `DB_PATH` | `backend/fest.db` | Database file. Overrides `DATA_DIR`. |
-| `UPLOAD_DIR` | `backend/public/uploads` | Folder for uploaded images. Overrides `DATA_DIR`. |
-| `ADMIN_PASSWORD` | `admin123` | Password for the first admin account. Only used when the account is first created. |
-| `PUBLIC_SITE_URL` | `http://localhost:8000` | Where `/` on the backend redirects to |
+| `DATA_DIR` | not set | Folder for uploaded images **and** ID card photos |
+| `UPLOAD_DIR` | `backend/public/uploads` | Site images. Overrides `DATA_DIR` |
+| `ID_CARD_DIR` | `backend/private/id-cards` | ID card photos. Overrides `DATA_DIR` |
+| `ADMIN_PASSWORD` | `admin123` | First admin password, used at creation only |
+| `PUBLIC_SITE_URL` | `http://localhost:8000` | Where `/` redirects to |
+| `REGISTRATION_RATE_LIMIT` | `300` | Sign-ups per IP per 15 minutes |
 
 ## Deploying (Render)
 
-The database and uploaded images are ordinary files. **On a host without a persistent disk they are deleted on every restart or redeploy, and every registration is lost with them.** On Render:
+The database lives in Atlas, so it survives restarts on its own. **Uploaded
+images and ID card photos are still ordinary files**, and a host without a
+persistent disk deletes them on every restart.
 
-1. Add a persistent disk to the service, mounted at `/var/data`.
-2. Set the environment variable `DATA_DIR=/var/data`.
-3. Set `ADMIN_PASSWORD` to a strong password if the disk is empty and the admin account will be created fresh.
-4. Build command: none. Start command: `node server.js`. Root directory: `backend`.
+1. Root directory `backend`, build command `npm install`, start command
+   `node server.js`.
+2. Add a persistent disk mounted at `/var/data` and set `DATA_DIR=/var/data`.
+3. Set `MONGODB_URI` (and `MONGODB_DB` if it is not `daksham`) in the Render
+   environment, not in a committed file.
+4. In Atlas, allow Render's outbound IPs under **Network Access**, or allow
+   access from anywhere if you are using Atlas's shared tier.
+5. Set `ADMIN_PASSWORD` before the first start, or change the password in the
+   panel straight afterwards.
 
-The public website (`frontend/`) is deployed separately on Vercel. Its `vercel.json` forwards `/api`, `/rest`, `/uploads` and `/admin` to the Render backend.
-
-Vercel serverless (`backend/vercel.json`) **cannot** keep the SQLite file between requests. Use it only for demos.
+The public website (`frontend/`) deploys separately on Vercel. Its
+`vercel.json` forwards `/api`, `/rest`, `/uploads` and `/admin` to this
+backend.
 
 ## Files
 
-- `server.js` handles HTTP routing, authentication, registration and exports.
-- `src/db.js` holds the database schema and upgrades for older databases.
-- `src/bundle.js` builds the data the public site reads.
-- `src/seed.js` holds the starting content: fest settings and the five events.
-- `src/xlsx.js` and `src/csv.js` write the spreadsheet exports.
-- `public/admin.html` is the admin panel.
-- `test/api.test.js` contains the API tests.
+- `server.js` — HTTP routing, authentication, registration, approval, exports.
+- `src/mongo.js` — the MongoDB connection, numeric id counters, transactions.
+- `src/db.js` — collections, indexes, settings, ticket IDs, start-up seeding.
+- `src/bundle.js` — builds the JSON the public site reads.
+- `src/seed.js` — starting content: fest settings and the five events.
+- `src/xlsx.js`, `src/csv.js` — the spreadsheet exports.
+- `public/admin.html` — the admin panel.
+- `test/api.test.js` — the end-to-end tests.
